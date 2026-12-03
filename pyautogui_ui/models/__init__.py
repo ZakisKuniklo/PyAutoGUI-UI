@@ -16,6 +16,11 @@ from .blocks import (
     format_key_display,
     normalize_key_name,
 )
+from .preferences import (
+    PREFERENCES_SCHEMA_VERSION,
+    AppPreferences,
+    PyAutoGUISettings,
+)
 from .project import (
     FILTER_OPERATOR_LABELS,
     SCHEMA_VERSION,
@@ -23,6 +28,7 @@ from .project import (
     ExecutionConfig,
     FilterRule,
     SpreadsheetConfig,
+    get_filter_operator_labels,
 )
 
 __all__ = [
@@ -43,9 +49,13 @@ __all__ = [
     "format_key_display",
     "normalize_key_name",
     "SCHEMA_VERSION",
+    "PREFERENCES_SCHEMA_VERSION",
     "FILTER_OPERATOR_LABELS",
+    "get_filter_operator_labels",
     "ExecutionConfig",
     "FilterRule",
     "SpreadsheetConfig",
     "AutomationProject",
+    "PyAutoGUISettings",
+    "AppPreferences",
 ]

@@ -8,6 +8,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, Union
 
+from ..i18n import t
+
 PLACEHOLDER_PATTERN = re.compile(r"\{([^{}]+)\}")
 MIN_ASCII_KEY_INTERVAL: float = 0.02
 
@@ -254,15 +256,13 @@ class ClickBlock:
         return errors
 
     def summary(self) -> str:
-        labels = {
-            "left": "Clique Esquerdo",
-            "right": "Clique Direito",
-            "double_left": "Duplo Clique",
+        dur = f" ({_format_num(self.duration)}s)" if (self.duration and float(self.duration) > 0) else ""
+        key_map = {
+            "left": "summary.click_left",
+            "right": "summary.click_right",
+            "double_left": "summary.click_double",
         }
-        base = f"{labels.get(self.click_type, self.click_type)} em ({self.x}, {self.y})"
-        if self.duration and float(self.duration) > 0:
-            return f"{base} ({_format_num(self.duration)}s)"
-        return base
+        return t(key_map.get(self.click_type, "summary.click_left"), x=self.x, y=self.y, dur=dur)
 
 
 @dataclass
@@ -284,8 +284,8 @@ class MoveBlock:
 
     def summary(self) -> str:
         if self.duration and float(self.duration) > 0:
-            return f"Mover mouse para ({self.x}, {self.y}) em {_format_num(self.duration)}s"
-        return f"Mover mouse para ({self.x}, {self.y})"
+            return t("summary.move_dur", x=self.x, y=self.y, dur=_format_num(self.duration))
+        return t("summary.move", x=self.x, y=self.y)
 
 
 @dataclass
@@ -315,10 +315,15 @@ class DragBlock:
         return errors
 
     def summary(self) -> str:
-        btn_label = "Esquerdo" if self.button == "left" else "Direito"
-        return (
-            f"Arrastar ({btn_label}) de ({self.start_x}, {self.start_y}) "
-            f"até ({self.end_x}, {self.end_y}) em {_format_num(self.duration)}s"
+        btn_label = t("summary.button_left") if self.button == "left" else t("summary.button_right")
+        return t(
+            "summary.drag",
+            button=btn_label,
+            sx=self.start_x,
+            sy=self.start_y,
+            ex=self.end_x,
+            ey=self.end_y,
+            dur=_format_num(self.duration),
         )
 
 
@@ -348,11 +353,10 @@ class ScrollBlock:
         return errors
 
     def summary(self) -> str:
-        dir_label = "Cima" if self.direction == "up" else "Baixo"
-        base = f"Rolar para {dir_label} ({self.amount})"
+        dir_label = t("summary.dir_up") if self.direction == "up" else t("summary.dir_down")
         if self.use_position and self.x is not None and self.y is not None:
-            return f"{base} em ({self.x}, {self.y})"
-        return base
+            return t("summary.scroll_pos", direction=dir_label, amount=self.amount, x=self.x, y=self.y)
+        return t("summary.scroll", direction=dir_label, amount=self.amount)
 
 
 @dataclass
@@ -380,7 +384,7 @@ class TypeTextBlock:
         if len(preview) > 42:
             preview = preview[:39] + "..."
         mode_tag = "UTF-8" if self.input_mode == "paste_utf8" else "ASCII"
-        return f'Digitar "{preview}" ({mode_tag})'
+        return t("summary.type_text", preview=preview, mode=mode_tag)
 
 
 @dataclass
@@ -408,9 +412,9 @@ class HotkeyBlock:
 
     def summary(self) -> str:
         formatted = " + ".join(format_key_display(k) for k in self.keys)
-        prefix = "Tecla" if len(self.keys) == 1 else "Atalho"
         suffix = f" ({self.presses}x)" if self.presses > 1 else ""
-        return f"{prefix}: {formatted}{suffix}"
+        key = "summary.key_single" if len(self.keys) == 1 else "summary.key_combo"
+        return t(key, keys=formatted, suffix=suffix)
 
 
 @dataclass
@@ -432,7 +436,7 @@ class WaitBlock:
         return errors
 
     def summary(self) -> str:
-        return f"Esperar {_format_num(self.value)} {self.unit}"
+        return t("summary.wait", value=_format_num(self.value), unit=self.unit)
 
 
 ActionBlock = Union[

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import tkinter as tk
 
 
@@ -199,3 +200,24 @@ def draw_icon(
         pad = r * 0.28
         canvas.create_line(cx, y0 + pad, cx, y1 - pad, fill=color, width=w + 0.4, capstyle="round", tags=tags)
         canvas.create_line(x0 + pad, cy, x1 - pad, cy, fill=color, width=w + 0.4, capstyle="round", tags=tags)
+
+    elif name == "settings":
+        # Engrenagem vetorial (8 dentes + anel externo + furo central)
+        outer_r = r * 0.62
+        tooth_r = r * 0.90
+        inner_r = r * 0.28
+        for i in range(8):
+            angle = i * (math.pi / 4.0)
+            tx0 = cx + math.cos(angle) * (outer_r - 0.5)
+            ty0 = cy + math.sin(angle) * (outer_r - 0.5)
+            tx1 = cx + math.cos(angle) * tooth_r
+            ty1 = cy + math.sin(angle) * tooth_r
+            canvas.create_line(tx0, ty0, tx1, ty1, fill=color, width=w + 0.6, capstyle="round", tags=tags)
+        canvas.create_oval(
+            cx - outer_r, cy - outer_r, cx + outer_r, cy + outer_r,
+            outline=color, width=w, tags=tags,
+        )
+        canvas.create_oval(
+            cx - inner_r, cy - inner_r, cx + inner_r, cy + inner_r,
+            outline=color, width=w, tags=tags,
+        )

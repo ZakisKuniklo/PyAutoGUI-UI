@@ -16,6 +16,7 @@ from ..models.blocks import (
     TypeTextBlock,
     WaitBlock,
 )
+from ..models.preferences import AppPreferences, PyAutoGUISettings
 from ..models.project import AutomationProject
 
 
@@ -96,10 +97,17 @@ def _render_block_lines(block: ActionBlock, indent: str, has_row_context: bool) 
     return lines
 
 
-def export_python_script(project: AutomationProject) -> str:
+def export_python_script(
+    project: AutomationProject,
+    preferences: AppPreferences | None = None,
+) -> str:
     """Gera o código-fonte Python standalone equivalente ao projeto."""
     if not project.blocks:
         raise ValueError("Não há blocos na sequência para exportar.")
+
+    prefs = preferences or AppPreferences()
+    pg = prefs.pyautogui
+    pg_defaults = PyAutoGUISettings()
 
     use_paste = _uses_paste_utf8(project.blocks)
     has_placeholders = _uses_placeholders(project.blocks)
@@ -136,13 +144,23 @@ def export_python_script(project: AutomationProject) -> str:
         lines.append("import openpyxl")
     lines.append("import pyautogui")
     lines.append("")
-    lines.append("# Parada de emergência padrão do PyAutoGUI (sempre ativa)")
-    lines.append("pyautogui.FAILSAFE = True")
+    lines.append("# Parada de emergência do PyAutoGUI")
+    lines.append(f"pyautogui.FAILSAFE = {bool(pg.failsafe)!r}")
     lines.append("")
     lines.append("# Configurações editáveis")
     lines.append(f"COUNTDOWN_SECONDS = {project.execution.countdown_seconds}")
     lines.append(f"PAUSE_SECONDS = {float(project.execution.pause_seconds)!r}")
     lines.append("pyautogui.PAUSE = PAUSE_SECONDS")
+    if float(pg.minimum_duration) != pg_defaults.minimum_duration:
+        lines.append(f"pyautogui.MINIMUM_DURATION = {float(pg.minimum_duration)!r}")
+    if float(pg.minimum_sleep) != pg_defaults.minimum_sleep:
+        lines.append(f"pyautogui.MINIMUM_SLEEP = {float(pg.minimum_sleep)!r}")
+    if float(pg.darwin_catch_up_time) != pg_defaults.darwin_catch_up_time:
+        lines.append(f"pyautogui.DARWIN_CATCH_UP_TIME = {float(pg.darwin_catch_up_time)!r}")
+    if bool(pg.log_screenshots) != pg_defaults.log_screenshots:
+        lines.append(f"pyautogui.LOG_SCREENSHOTS = {bool(pg.log_screenshots)!r}")
+    if int(pg.log_screenshots_limit) != pg_defaults.log_screenshots_limit:
+        lines.append(f"pyautogui.LOG_SCREENSHOTS_LIMIT = {int(pg.log_screenshots_limit)!r}")
     if project.execution.mode == "fixed_loop":
         lines.append(f"REPEAT_COUNT = {project.execution.repeat_count}")
 
@@ -164,7 +182,8 @@ def export_python_script(project: AutomationProject) -> str:
             '    """Aguarda em fatias curtas checando continuamente o failsafe do PyAutoGUI."""',
             "    deadline = time.monotonic() + float(seconds)",
             "    while True:",
-            "        pyautogui.failSafeCheck()",
+            "        if pyautogui.FAILSAFE:",
+            "            pyautogui.failSafeCheck()",
             "        remaining = deadline - time.monotonic()",
             "        if remaining <= 0:",
             "            break",
@@ -188,7 +207,7 @@ def export_python_script(project: AutomationProject) -> str:
                 "        wait_with_failsafe(0.03)",
                 '        pyautogui.hotkey("ctrl", "v", interval=0.02)',
                 "        # Pausa curta para o app destino (Windows 11 / X11) concluir a leitura",
-                "        wait_with_failsafe(0.15)",
+                f"        wait_with_failsafe({float(prefs.paste_settle_seconds)!r})",
                 "    finally:",
                 "        root.destroy()",
             ]
@@ -419,12 +438,16 @@ def export_python_script(project: AutomationProject) -> str:
     return code
 
 
-def write_python_script(project: AutomationProject, output_path: str | Path) -> Path:
+def write_python_script(
+    project: AutomationProject,
+    output_path: str | Path,
+    preferences: AppPreferences | None = None,
+) -> Path:
     """Exporta e grava o script .py em disco (UTF-8)."""
     path = Path(output_path)
     if path.suffix.lower() != ".py":
         path = path.with_suffix(".py")
-    code = export_python_script(project)
+    code = export_python_script(project, preferences=preferences)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(code, encoding="utf-8")
     return path

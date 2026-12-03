@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import time
 import tkinter as tk
 import unittest
@@ -14,23 +15,35 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from pyautogui_ui.models import ClickBlock, TypeTextBlock, WaitBlock  # noqa: E402
-from pyautogui_ui.services import DryRunBackend  # noqa: E402
+from pyautogui_ui.services import DryRunBackend, set_language  # noqa: E402
 from pyautogui_ui.ui.app import PyAutoGUIApp  # noqa: E402
 
 
 class TestAppState(unittest.TestCase):
     def setUp(self) -> None:
+        set_language("pt_BR")
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        self._prefs_path = Path(self._tmp_dir.name) / "preferences.json"
         try:
             self.root = tk.Tk()
             self.root.withdraw()
         except tk.TclError as exc:
+            self._tmp_dir.cleanup()
             self.skipTest(f"Ambiente sem display gráfico para Tkinter: {exc}")
         self.backend = DryRunBackend()
-        self.app = PyAutoGUIApp(self.root, dry_run=True, backend=self.backend)
+        self.app = PyAutoGUIApp(
+            self.root,
+            dry_run=True,
+            backend=self.backend,
+            preferences_path=self._prefs_path,
+        )
 
     def tearDown(self) -> None:
         if hasattr(self, "app"):
             self.app.shutdown()
+        if hasattr(self, "_tmp_dir"):
+            self._tmp_dir.cleanup()
+        set_language("pt_BR")
 
     def _pump(self, duration: float = 0.05) -> None:
         deadline = time.monotonic() + duration

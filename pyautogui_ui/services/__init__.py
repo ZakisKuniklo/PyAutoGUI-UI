@@ -8,6 +8,21 @@ from .executor import (
     validate_before_execution,
 )
 from .exporter import export_python_script, write_python_script
+from .i18n import (
+    DEFAULT_LANGUAGE,
+    LANGUAGE_DISPLAY_NAMES,
+    SUPPORTED_LANGUAGES,
+    get_catalog,
+    get_language,
+    set_language,
+    t,
+)
+from .preferences import (
+    PreferencesError,
+    get_preferences_path,
+    load_preferences,
+    save_preferences,
+)
 from .spreadsheet import (
     IndexedRow,
     SpreadsheetError,
@@ -32,6 +47,17 @@ __all__ = [
     "validate_before_execution",
     "export_python_script",
     "write_python_script",
+    "DEFAULT_LANGUAGE",
+    "LANGUAGE_DISPLAY_NAMES",
+    "SUPPORTED_LANGUAGES",
+    "get_catalog",
+    "get_language",
+    "set_language",
+    "t",
+    "PreferencesError",
+    "get_preferences_path",
+    "load_preferences",
+    "save_preferences",
     "IndexedRow",
     "SpreadsheetError",
     "SpreadsheetMatrix",

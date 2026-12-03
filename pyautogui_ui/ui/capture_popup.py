@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from typing import Callable
 
+from ..services.i18n import t
 from .icons import draw_icon
 from .theme import Theme, mono_font, ui_font
 from .widgets import RoundedButton
@@ -17,15 +18,16 @@ class CoordinateCapturePopup(tk.Toplevel):
         self,
         parent: tk.Misc,
         get_position_fn: Callable[[], tuple[int, int]],
-        title: str = "Capturar Posição do Mouse",
+        title: str | None = None,
     ) -> None:
         super().__init__(parent)
+        resolved_title = title or t("capture.default_title")
         self._get_position_fn = get_position_fn
         self._after_id: str | None = None
         self._current_pos: tuple[int, int] = (0, 0)
         self.result: tuple[int, int] | None = None
 
-        self.title(title)
+        self.title(resolved_title)
         self.configure(bg=Theme.BG_PANEL)
         self.resizable(False, False)
 
@@ -52,7 +54,7 @@ class CoordinateCapturePopup(tk.Toplevel):
 
         tk.Label(
             header,
-            text=title,
+            text=resolved_title,
             bg=Theme.BG_PANEL,
             fg=Theme.TEXT_PRIMARY,
             font=ui_font(11, "bold"),
@@ -61,10 +63,7 @@ class CoordinateCapturePopup(tk.Toplevel):
 
         tk.Label(
             container,
-            text=(
-                "Posicione o cursor no ponto desejado e pressione\n"
-                "Espaço ou Enter para confirmar (Esc para cancelar)."
-            ),
+            text=t("capture.instructions"),
             bg=Theme.BG_PANEL,
             fg=Theme.TEXT_SECONDARY,
             font=ui_font(9),
@@ -95,7 +94,7 @@ class CoordinateCapturePopup(tk.Toplevel):
         btn_row.pack(fill="x")
         RoundedButton(
             btn_row,
-            text="Cancelar (Esc)",
+            text=t("capture.cancel"),
             command=self._cancel,
             bg_color=Theme.BG_BUTTON,
             hover_color=Theme.BG_BUTTON_HOVER,
@@ -161,7 +160,7 @@ class CoordinateCapturePopup(tk.Toplevel):
 def capture_coordinates(
     parent: tk.Misc,
     get_position_fn: Callable[[], tuple[int, int]],
-    title: str = "Capturar Posição do Mouse",
+    title: str | None = None,
 ) -> tuple[int, int] | None:
     """Abre o popup modal de captura e retorna (x, y) ou None se cancelado."""
     popup = CoordinateCapturePopup(parent, get_position_fn, title=title)

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from .blocks import ActionBlock, block_from_dict, block_to_dict
+from ..i18n import t
 
 SCHEMA_VERSION = 1
 
@@ -33,6 +34,18 @@ FILTER_OPERATOR_LABELS: dict[str, str] = {
     "not_empty": "não está vazio",
     "is_empty": "está vazio",
 }
+
+
+def get_filter_operator_labels() -> dict[str, str]:
+    """Retorna os rótulos traduzidos dos operadores de filtro no idioma ativo."""
+    return {
+        "equals": t("filter.op.equals"),
+        "not_equals": t("filter.op.not_equals"),
+        "contains": t("filter.op.contains"),
+        "not_contains": t("filter.op.not_contains"),
+        "not_empty": t("filter.op.not_empty"),
+        "is_empty": t("filter.op.is_empty"),
+    }
 
 
 def _is_valid_int(value: Any) -> bool:
@@ -118,7 +131,7 @@ class FilterRule:
         return errors
 
     def summary(self) -> str:
-        op_label = FILTER_OPERATOR_LABELS.get(self.operator, self.operator)
+        op_label = get_filter_operator_labels().get(self.operator, self.operator)
         if self.operator in ("not_empty", "is_empty"):
             return f"{self.column} {op_label}"
         cs = " (Aa)" if self.case_sensitive else ""

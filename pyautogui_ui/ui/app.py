@@ -1,4 +1,4 @@
-"""Janela principal em 3 painéis (Tema Escuro), gerenciamento de projeto e clipboard thread-safe."""
+"""Janela principal em 3 painéis (Tema Escuro), Preferências, i18n imediato e clipboard thread-safe."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ from tkinter import filedialog, messagebox
 from typing import Any, Callable
 
 from ..models.blocks import ActionBlock, clone_block
-from ..models.project import AutomationProject, ExecutionConfig, SpreadsheetConfig
+from ..models.preferences import AppPreferences
+from ..models.project import AutomationProject, SpreadsheetConfig
 from ..services.executor import (
     AutomationBackend,
     AutomationExecutor,
@@ -20,6 +21,8 @@ from ..services.executor import (
     validate_before_execution,
 )
 from ..services.exporter import write_python_script
+from ..services.i18n import set_language, t
+from ..services.preferences import PreferencesError, load_preferences, save_preferences
 from ..services.spreadsheet import (
     SpreadsheetError,
     SpreadsheetMatrix,
@@ -29,6 +32,7 @@ from ..services.spreadsheet import (
 from ..services.storage import StorageError, load_project, resolve_spreadsheet_path, save_project
 from .block_dialogs import open_block_dialog
 from .execution_panel import ExecutionPanel
+from .preferences_dialog import PreferencesDialog
 from .spreadsheet_panel import SpreadsheetPanel
 from .theme import Theme, configure_ttk_styles, mono_font, ui_font
 from .widgets import BlockCard, RoundedButton, ScrollableFrame
@@ -42,15 +46,24 @@ class PyAutoGUIApp:
         root: tk.Tk,
         dry_run: bool = False,
         backend: AutomationBackend | None = None,
+        preferences_path: str | Path | None = None,
     ) -> None:
         self.root = root
         self.dry_run = dry_run
+        self._preferences_path = preferences_path
         self._poll_after_id: str | None = None
         self._event_queue: queue.Queue[ExecutionEvent] = queue.Queue()
         self._ui_task_queue: queue.Queue[Callable[[], None]] = queue.Queue()
 
-        # Estado do projeto
-        self.project = AutomationProject()
+        # Preferências por usuário e idioma inicial (RN-12 / RN-13)
+        self.preferences: AppPreferences = load_preferences(self._preferences_path)
+        set_language(self.preferences.language)
+
+        # Estado do projeto (herda defaults das preferências)
+        self.project = AutomationProject(
+            name=t("app.untitled_name"),
+            execution=self.preferences.default_execution_config(),
+        )
         self.project_path: Path | None = None
         self.matrix: SpreadsheetMatrix | None = None
         self.dirty: bool = False
@@ -58,6 +71,7 @@ class PyAutoGUIApp:
         self._running_block_index: int | None = None
         self._minimized_for_run: bool = False
         self._block_cards: list[BlockCard] = []
+        self._last_progress: tuple[int, int] = (0, 0)
 
         # Backend e executor
         if backend is not None:
@@ -68,6 +82,7 @@ class PyAutoGUIApp:
             self.backend = PyAutoGUIBackend(
                 clipboard_copy=self._clipboard_copy_threadsafe,
                 clipboard_restore=self._clipboard_restore_threadsafe,
+                paste_settle_seconds=self.preferences.paste_settle_seconds,
             )
 
         self.executor = AutomationExecutor(
@@ -86,6 +101,7 @@ class PyAutoGUIApp:
         self.root.protocol("WM_DELETE_WINDOW", self._on_close_request)
 
         self._refresh_all()
+        self._update_failsafe_indicator()
         self._schedule_queue_poll()
 
     # =========================================================================
@@ -128,17 +144,19 @@ class PyAutoGUIApp:
             ).pack(side="left", padx=(8, 0))
 
         self._topbar_buttons: list[RoundedButton] = []
+        self._topbar_specs: list[tuple[RoundedButton, str, str]] = []
         top_actions = [
-            ("Novo", "new_file", self.new_project, "Novo projeto (Ctrl+N)"),
-            ("Abrir .json", "open_file", self.open_project_dialog, "Abrir projeto .json (Ctrl+O)"),
-            ("Salvar", "save", self.save_current_project, "Salvar projeto (Ctrl+S)"),
-            ("Salvar Como", "save", self.save_project_as_dialog, "Salvar como... (Ctrl+Shift+S)"),
-            ("Exportar .py", "export", self.export_python_dialog, "Exportar script Python standalone (.py)"),
+            ("topbar.new", "topbar.new_tip", "new_file", self.new_project),
+            ("topbar.open", "topbar.open_tip", "open_file", self.open_project_dialog),
+            ("topbar.save", "topbar.save_tip", "save", self.save_current_project),
+            ("topbar.save_as", "topbar.save_as_tip", "save", self.save_project_as_dialog),
+            ("topbar.export", "topbar.export_tip", "export", self.export_python_dialog),
+            ("topbar.preferences", "topbar.preferences_tip", "settings", self.open_preferences_dialog),
         ]
-        for label, icon, cmd, tip in top_actions:
+        for label_key, tip_key, icon, cmd in top_actions:
             btn = RoundedButton(
                 topbar,
-                text=label,
+                text=t(label_key),
                 icon=icon,
                 command=cmd,
                 bg_color=Theme.BG_BUTTON,
@@ -146,12 +164,13 @@ class PyAutoGUIApp:
                 height=30,
                 font_size=9,
                 parent_bg=Theme.BG_PANEL,
-                tooltip=tip,
+                tooltip=t(tip_key),
             )
             btn.pack(side="left", padx=3)
             self._topbar_buttons.append(btn)
+            self._topbar_specs.append((btn, label_key, tip_key))
 
-        self._project_file_var = tk.StringVar(value="Sem título.json")
+        self._project_file_var = tk.StringVar(value=t("app.untitled"))
         tk.Label(
             topbar,
             textvariable=self._project_file_var,
@@ -212,7 +231,7 @@ class PyAutoGUIApp:
         footer.grid(row=2, column=0, sticky="ew")
         footer.grid_columnconfigure(0, weight=1)
 
-        self._status_var = tk.StringVar(value="Status: Pronto")
+        self._status_var = tk.StringVar(value=t("footer.status_prefix", message=t("footer.ready")))
         self._status_lbl = tk.Label(
             footer,
             textvariable=self._status_var,
@@ -223,15 +242,16 @@ class PyAutoGUIApp:
         )
         self._status_lbl.grid(row=0, column=0, sticky="ew")
 
-        tk.Label(
+        self._failsafe_lbl = tk.Label(
             footer,
-            text="Failsafe PyAutoGUI: Ativo (mova o mouse ao canto da tela)",
+            text=t("footer.failsafe_on"),
             bg=Theme.BG_PANEL,
             fg=Theme.TEXT_SECONDARY,
             font=ui_font(8),
-        ).grid(row=0, column=1, padx=16)
+        )
+        self._failsafe_lbl.grid(row=0, column=1, padx=16)
 
-        self._progress_var = tk.StringVar(value="Progresso: 0 / 0")
+        self._progress_var = tk.StringVar(value=t("footer.progress", current=0, total=0))
         tk.Label(
             footer,
             textvariable=self._progress_var,
@@ -254,67 +274,71 @@ class PyAutoGUIApp:
         panel.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
         panel.grid_propagate(False)
 
-        tk.Label(
+        self._palette_title_lbl = tk.Label(
             panel,
-            text="PALETA DE BLOCOS",
+            text=t("palette.title"),
             bg=Theme.BG_PANEL,
             fg=Theme.TEXT_SECONDARY,
             font=ui_font(9, "bold"),
             anchor="w",
-        ).pack(fill="x", pady=(0, 10))
+        )
+        self._palette_title_lbl.pack(fill="x", pady=(0, 10))
 
         self._palette_buttons: list[RoundedButton] = []
+        self._palette_group_labels: list[tuple[tk.Label, str]] = []
+        self._palette_btn_specs: list[tuple[RoundedButton, str]] = []
+
         groups = [
             (
-                "Mouse",
-                Theme.ACCENT_MOUSE,
+                "palette.group.mouse",
                 [
-                    ("Clique do Mouse", "click", "click"),
-                    ("Mover Mouse", "move", "move"),
-                    ("Arrastar e Soltar", "drag", "drag"),
-                    ("Rolagem (Scroll)", "scroll", "scroll"),
+                    ("palette.block.click", "click", "click"),
+                    ("palette.block.move", "move", "move"),
+                    ("palette.block.drag", "drag", "drag"),
+                    ("palette.block.scroll", "scroll", "scroll"),
                 ],
             ),
             (
-                "Teclado",
-                Theme.ACCENT_TEXT,
+                "palette.group.keyboard",
                 [
-                    ("Digitar Texto", "type_text", "type_text"),
-                    ("Tecla / Atalho", "hotkey", "hotkey"),
+                    ("palette.block.type_text", "type_text", "type_text"),
+                    ("palette.block.hotkey", "hotkey", "hotkey"),
                 ],
             ),
             (
-                "Controle",
-                Theme.ACCENT_WAIT,
+                "palette.group.control",
                 [
-                    ("Esperar (Delay)", "wait", "wait"),
+                    ("palette.block.wait", "wait", "wait"),
                 ],
             ),
         ]
 
-        for group_title, _group_color, items in groups:
-            tk.Label(
+        color_map = {
+            "click": Theme.ACCENT_MOUSE,
+            "move": Theme.ACCENT_MOUSE,
+            "drag": Theme.ACCENT_MOUSE,
+            "scroll": Theme.ACCENT_MOUSE,
+            "type_text": Theme.ACCENT_TEXT,
+            "hotkey": Theme.ACCENT_KEY,
+            "wait": Theme.ACCENT_WAIT,
+        }
+
+        for group_key, items in groups:
+            grp_lbl = tk.Label(
                 panel,
-                text=group_title.upper(),
+                text=t(group_key),
                 bg=Theme.BG_PANEL,
                 fg=Theme.TEXT_MUTED,
                 font=ui_font(8, "bold"),
                 anchor="w",
-            ).pack(fill="x", pady=(8, 4))
+            )
+            grp_lbl.pack(fill="x", pady=(8, 4))
+            self._palette_group_labels.append((grp_lbl, group_key))
 
-            for label, icon_name, btype in items:
-                color_map = {
-                    "click": Theme.ACCENT_MOUSE,
-                    "move": Theme.ACCENT_MOUSE,
-                    "drag": Theme.ACCENT_MOUSE,
-                    "scroll": Theme.ACCENT_MOUSE,
-                    "type_text": Theme.ACCENT_TEXT,
-                    "hotkey": Theme.ACCENT_KEY,
-                    "wait": Theme.ACCENT_WAIT,
-                }
+            for label_key, icon_name, btype in items:
                 btn = RoundedButton(
                     panel,
-                    text=label,
+                    text=t(label_key),
                     icon=icon_name,
                     icon_color=color_map[btype],
                     command=lambda bt=btype: self.open_add_block_dialog(bt),
@@ -329,18 +353,19 @@ class PyAutoGUIApp:
                 )
                 btn.pack(fill="x", pady=3)
                 self._palette_buttons.append(btn)
+                self._palette_btn_specs.append((btn, label_key))
 
-        # Dica de atalhos na base da paleta
-        tk.Label(
+        self._palette_hint_lbl = tk.Label(
             panel,
-            text="Dica: clique em um bloco acima para configurar e adicionar à sequência.",
+            text=t("palette.hint"),
             bg=Theme.BG_PANEL,
             fg=Theme.TEXT_MUTED,
             font=ui_font(8),
             wraplength=190,
             justify="left",
             anchor="w",
-        ).pack(side="bottom", fill="x", pady=(10, 0))
+        )
+        self._palette_hint_lbl.pack(side="bottom", fill="x", pady=(10, 0))
 
     def _build_sequence_panel(self, parent: tk.Misc) -> None:
         panel = tk.Frame(
@@ -358,7 +383,7 @@ class PyAutoGUIApp:
         hdr = tk.Frame(panel, bg=Theme.BG_PANEL)
         hdr.grid(row=0, column=0, sticky="ew", pady=(0, 8))
 
-        self._seq_title_var = tk.StringVar(value="SEQUÊNCIA DE BLOCOS (0 blocos)")
+        self._seq_title_var = tk.StringVar(value=t("sequence.title_many", count=0))
         tk.Label(
             hdr,
             textvariable=self._seq_title_var,
@@ -368,14 +393,15 @@ class PyAutoGUIApp:
             anchor="w",
         ).pack(side="left")
 
-        tk.Label(
+        self._seq_hint_lbl = tk.Label(
             hdr,
-            text="Duplo clique: editar  •  Ctrl+D: duplicar  •  Del: excluir",
+            text=t("sequence.hint"),
             bg=Theme.BG_PANEL,
             fg=Theme.TEXT_MUTED,
             font=ui_font(8),
             anchor="e",
-        ).pack(side="right")
+        )
+        self._seq_hint_lbl.pack(side="right")
 
         self._seq_scroll = ScrollableFrame(panel, bg=Theme.BG_PANEL)
         self._seq_scroll.grid(row=1, column=0, sticky="nsew")
@@ -388,6 +414,7 @@ class PyAutoGUIApp:
         self.root.bind("<Control-s>", lambda _e: self._if_idle(self.save_current_project))
         self.root.bind("<Control-S>", lambda _e: self._if_idle(self.save_project_as_dialog))
         self.root.bind("<Control-Shift-S>", lambda _e: self._if_idle(self.save_project_as_dialog))
+        self.root.bind("<Control-comma>", lambda _e: self._if_idle(self.open_preferences_dialog))
         self.root.bind("<Control-d>", self._on_shortcut_duplicate)
         self.root.bind("<Control-D>", self._on_shortcut_duplicate)
         self.root.bind("<Delete>", self._on_shortcut_delete)
@@ -414,6 +441,75 @@ class PyAutoGUIApp:
     def _on_shortcut_escape(self, _event: tk.Event) -> None:
         if self.executor.is_running:
             self.stop_execution()
+
+    # =========================================================================
+    # Preferências e Internacionalização Dinâmica (UC-14, RN-01, RN-12, RN-13)
+    # =========================================================================
+    def open_preferences_dialog(self) -> None:
+        if self.executor.is_running:
+            return
+        dlg = PreferencesDialog(self.root, self.preferences)
+        self.root.wait_window(dlg)
+        if dlg.result is not None:
+            self.apply_preferences(dlg.result, persist=True)
+
+    def apply_preferences(self, new_prefs: AppPreferences, persist: bool = True) -> bool:
+        """Aplica e persiste preferências, atualizando idioma e indicadores imediatamente (RN-13)."""
+        if persist:
+            try:
+                save_preferences(new_prefs, self._preferences_path)
+            except PreferencesError as exc:
+                messagebox.showerror(t("msg.save_err_title"), str(exc), parent=self.root)
+                return False
+
+        self.preferences = new_prefs
+        set_language(self.preferences.language)
+        self.apply_language()
+        self._update_failsafe_indicator()
+        self._set_status(t("status.prefs_saved"))
+        return True
+
+    def apply_language(self) -> None:
+        """Re-renderiza todos os textos visíveis da UI no idioma ativo sem reiniciar (RN-13)."""
+        for btn, label_key, tip_key in self._topbar_specs:
+            btn.set_text(t(label_key))
+            btn.set_tooltip(t(tip_key))
+
+        self._palette_title_lbl.configure(text=t("palette.title"))
+        for lbl, grp_key in self._palette_group_labels:
+            lbl.configure(text=t(grp_key))
+        for btn, label_key in self._palette_btn_specs:
+            btn.set_text(t(label_key))
+        self._palette_hint_lbl.configure(text=t("palette.hint"))
+        self._seq_hint_lbl.configure(text=t("sequence.hint"))
+
+        self.spreadsheet_panel.apply_language()
+        self.execution_panel.apply_language()
+        self._render_block_list()
+        self._update_window_title()
+        self._update_failsafe_indicator()
+        cur, tot = self._last_progress
+        self._progress_var.set(t("footer.progress", current=cur, total=tot))
+
+    def _update_failsafe_indicator(self) -> None:
+        if self.preferences.pyautogui.failsafe:
+            self._failsafe_lbl.configure(
+                text=t("footer.failsafe_on"),
+                fg=Theme.TEXT_SECONDARY,
+                bg=Theme.BG_PANEL,
+                font=ui_font(8),
+                padx=0,
+                pady=0,
+            )
+        else:
+            self._failsafe_lbl.configure(
+                text=t("footer.failsafe_off"),
+                fg=Theme.ACCENT_DANGER,
+                bg=Theme.ACCENT_DANGER_BG,
+                font=ui_font(8, "bold"),
+                padx=6,
+                pady=1,
+            )
 
     # =========================================================================
     # Clipboard Thread-Safe via Thread Principal do Tkinter (Windows e Linux X11)
@@ -499,7 +595,7 @@ class PyAutoGUIApp:
         self._mark_dirty()
         self._render_block_list()
         self._update_summaries()
-        self._set_status(f"Bloco adicionado: {block.summary()}")
+        self._set_status(t("status.block_added", summary=block.summary()))
 
     def update_block(self, index: int, block: ActionBlock) -> None:
         if 0 <= index < len(self.project.blocks):
@@ -508,7 +604,7 @@ class PyAutoGUIApp:
             self._mark_dirty()
             self._render_block_list()
             self._update_summaries()
-            self._set_status(f"Bloco #{index + 1} atualizado.")
+            self._set_status(t("status.block_updated", index=index + 1))
 
     def select_block(self, index: int) -> None:
         if not (0 <= index < len(self.project.blocks)):
@@ -548,7 +644,7 @@ class PyAutoGUIApp:
         self._mark_dirty()
         self._render_block_list()
         self._update_summaries()
-        self._set_status(f"Bloco #{index + 1} duplicado.")
+        self._set_status(t("status.block_duplicated", index=index + 1))
 
     def delete_block(self, index: int) -> None:
         if self.executor.is_running or not (0 <= index < len(self.project.blocks)):
@@ -561,7 +657,7 @@ class PyAutoGUIApp:
         self._mark_dirty()
         self._render_block_list()
         self._update_summaries()
-        self._set_status(f"Bloco removido: {removed.summary()}")
+        self._set_status(t("status.block_deleted", summary=removed.summary()))
 
     def _render_block_list(self) -> None:
         inner = self._seq_scroll.inner
@@ -570,8 +666,10 @@ class PyAutoGUIApp:
         self._block_cards.clear()
 
         total = len(self.project.blocks)
-        count_lbl = "1 bloco" if total == 1 else f"{total} blocos"
-        self._seq_title_var.set(f"SEQUÊNCIA DE BLOCOS ({count_lbl})")
+        if total == 1:
+            self._seq_title_var.set(t("sequence.title_one"))
+        else:
+            self._seq_title_var.set(t("sequence.title_many", count=total))
 
         if total == 0:
             empty = tk.Frame(
@@ -585,17 +683,14 @@ class PyAutoGUIApp:
             empty.pack(fill="x", padx=4, pady=12)
             tk.Label(
                 empty,
-                text="Nenhum bloco adicionado ainda",
+                text=t("sequence.empty_title"),
                 bg=Theme.BG_CARD,
                 fg=Theme.TEXT_PRIMARY,
                 font=ui_font(11, "bold"),
             ).pack()
             tk.Label(
                 empty,
-                text=(
-                    "Escolha uma ação na Paleta de Blocos à esquerda (Clique, Mover, Arrastar,\n"
-                    "Rolagem, Digitar Texto, Tecla/Atalho ou Esperar) para montar sua automação."
-                ),
+                text=t("sequence.empty_desc"),
                 bg=Theme.BG_CARD,
                 fg=Theme.TEXT_SECONDARY,
                 font=ui_font(9),
@@ -632,12 +727,12 @@ class PyAutoGUIApp:
             return
         file_path = filedialog.askopenfilename(
             parent=self.root,
-            title="Selecionar Planilha Excel ou CSV",
+            title=t("filedlg.open_sheet"),
             filetypes=[
-                ("Planilhas suportadas", "*.xlsx *.csv"),
+                ("Spreadsheets", "*.xlsx *.csv"),
                 ("Excel (*.xlsx)", "*.xlsx"),
                 ("CSV (*.csv)", "*.csv"),
-                ("Todos os arquivos", "*.*"),
+                ("All files", "*.*"),
             ],
         )
         if not file_path:
@@ -657,7 +752,7 @@ class PyAutoGUIApp:
             matrix = load_spreadsheet(file_path, sheet_name=sheet_name, has_header=has_header)
         except SpreadsheetError as exc:
             if show_errors:
-                messagebox.showerror("Erro ao carregar planilha", str(exc), parent=self.root)
+                messagebox.showerror(t("msg.sheet_err_title"), str(exc), parent=self.root)
             return False
 
         self.matrix = matrix
@@ -683,7 +778,12 @@ class PyAutoGUIApp:
         self._update_summaries()
         self._warn_if_missing_columns()
         self._set_status(
-            f"Planilha carregada: {Path(matrix.file_path).name} ({matrix.total_rows} linhas, {matrix.total_columns} colunas)"
+            t(
+                "status.sheet_loaded",
+                name=Path(matrix.file_path).name,
+                rows=matrix.total_rows,
+                cols=matrix.total_columns,
+            )
         )
         return True
 
@@ -712,11 +812,9 @@ class PyAutoGUIApp:
 
         missing = find_missing_placeholders(self.project.blocks, [])
         if missing:
-            self._set_status(
-                "Planilha desvinculada. Atenção: há blocos de texto que ainda referenciam placeholders {Coluna}."
-            )
+            self._set_status(t("status.sheet_unlinked_warn"))
         else:
-            self._set_status("Planilha desvinculada do projeto.")
+            self._set_status(t("status.sheet_unlinked"))
 
     def _on_sheet_options_changed(self, sheet_name: str | None, has_header: bool) -> None:
         if self.project.spreadsheet is None:
@@ -741,14 +839,14 @@ class PyAutoGUIApp:
         missing = find_missing_placeholders(self.project.blocks, self.matrix.headers)
         if missing:
             cols = ", ".join(sorted({c for _, c in missing}))
-            self._set_status(f"Aviso: coluna(s) referenciada(s) nos blocos não existe(m) na aba atual: {cols}")
+            self._set_status(t("status.missing_cols_warn", cols=cols))
 
     def _on_execution_config_changed(self) -> None:
         cfg, err = self.execution_panel.read_config()
         if cfg is not None:
             self.project.execution = cfg
         elif err:
-            self._set_status(f"Configuração: {err}")
+            self._set_status(t("status.config_warn", error=err))
         self._mark_dirty()
         self._update_summaries()
 
@@ -759,8 +857,8 @@ class PyAutoGUIApp:
         if not self.dirty:
             return True
         choice = messagebox.askyesnocancel(
-            "Alterações não salvas",
-            "Existem alterações não salvas no projeto atual. Deseja salvar antes de continuar?",
+            t("msg.unsaved_title"),
+            t("msg.unsaved_body"),
             parent=self.root,
         )
         if choice is None:
@@ -775,14 +873,18 @@ class PyAutoGUIApp:
         if confirm and not self._confirm_discard_if_dirty():
             return False
 
-        self.project = AutomationProject()
+        # RN-12: novo projeto herda defaults atuais das Preferências
+        self.project = AutomationProject(
+            name=t("app.untitled_name"),
+            execution=self.preferences.default_execution_config(),
+        )
         self.project_path = None
         self.matrix = None
         self.dirty = False
         self.selected_index = None
         self._running_block_index = None
         self._refresh_all()
-        self._set_status("Novo projeto iniciado.")
+        self._set_status(t("status.new_project"))
         return True
 
     def open_project_dialog(self) -> None:
@@ -792,8 +894,8 @@ class PyAutoGUIApp:
             return
         path = filedialog.askopenfilename(
             parent=self.root,
-            title="Abrir Projeto de Automação (.json)",
-            filetypes=[("Projetos PyAutoGUI-UI (*.json)", "*.json"), ("Todos os arquivos", "*.*")],
+            title=t("filedlg.open_project"),
+            filetypes=[("PyAutoGUI-UI Projects (*.json)", "*.json"), ("All files", "*.*")],
         )
         if not path:
             return
@@ -804,7 +906,7 @@ class PyAutoGUIApp:
             loaded = load_project(file_path)
         except StorageError as exc:
             if show_dialogs:
-                messagebox.showerror("Erro ao abrir projeto", str(exc), parent=self.root)
+                messagebox.showerror(t("msg.open_err_title"), str(exc), parent=self.root)
             return False
 
         self.project = loaded
@@ -813,7 +915,6 @@ class PyAutoGUIApp:
         self.selected_index = 0 if self.project.blocks else None
         self._running_block_index = None
 
-        # Tenta recarregar a planilha vinculada (UC-12 FA-01)
         missing_sheet_path: Path | None = None
         if self.project.spreadsheet is not None:
             resolved = resolve_spreadsheet_path(self.project_path, self.project.spreadsheet.file_path)
@@ -833,15 +934,14 @@ class PyAutoGUIApp:
 
         if missing_sheet_path is not None and show_dialogs:
             locate = messagebox.askyesno(
-                "Planilha não encontrada",
-                f"O arquivo de planilha referenciado no projeto não foi encontrado:\n{missing_sheet_path}\n\n"
-                "Os blocos e filtros foram carregados normalmente.\nDeseja localizar o arquivo agora?",
+                t("msg.sheet_missing_title"),
+                t("msg.sheet_missing_body", path=missing_sheet_path),
                 parent=self.root,
             )
             if locate:
                 self.open_spreadsheet_dialog()
         else:
-            self._set_status(f"Projeto carregado: {self.project_path.name}")
+            self._set_status(t("status.project_loaded", name=self.project_path.name))
         return True
 
     def save_current_project(self) -> bool:
@@ -856,9 +956,9 @@ class PyAutoGUIApp:
             return False
         path = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Salvar Projeto de Automação (.json)",
+            title=t("filedlg.save_project"),
             defaultextension=".json",
-            filetypes=[("Projeto PyAutoGUI-UI (*.json)", "*.json")],
+            filetypes=[("PyAutoGUI-UI Project (*.json)", "*.json")],
         )
         if not path:
             return False
@@ -869,53 +969,53 @@ class PyAutoGUIApp:
         if cfg is not None:
             self.project.execution = cfg
         elif err:
-            messagebox.showerror("Configuração inválida", err, parent=self.root)
+            messagebox.showerror(t("msg.invalid_cfg_title"), err, parent=self.root)
             return False
 
         self.project.name = path.stem
         try:
             saved = save_project(self.project, path)
         except StorageError as exc:
-            messagebox.showerror("Erro ao salvar projeto", str(exc), parent=self.root)
+            messagebox.showerror(t("msg.save_err_title"), str(exc), parent=self.root)
             return False
 
         self.project_path = saved
         self.dirty = False
         self._update_window_title()
-        self._set_status(f"Projeto salvo em {saved.name}")
+        self._set_status(t("status.project_saved", name=saved.name))
         return True
 
     def export_python_dialog(self) -> None:
         if self.executor.is_running:
             return
         if not self.project.blocks:
-            messagebox.showwarning("Exportar .py", "Não há blocos na sequência para exportar.", parent=self.root)
+            messagebox.showwarning(t("msg.export_title"), t("msg.export_empty"), parent=self.root)
             return
 
         cfg, err = self.execution_panel.read_config()
         if cfg is not None:
             self.project.execution = cfg
         elif err:
-            messagebox.showerror("Configuração inválida", err, parent=self.root)
+            messagebox.showerror(t("msg.invalid_cfg_title"), err, parent=self.root)
             return
 
         default_name = f"{self.project_path.stem}.py" if self.project_path else "automacao_pyautogui.py"
         path = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Exportar Script Python Standalone (.py)",
+            title=t("filedlg.export_py"),
             initialfile=default_name,
             defaultextension=".py",
-            filetypes=[("Script Python (*.py)", "*.py")],
+            filetypes=[("Python Script (*.py)", "*.py")],
         )
         if not path:
             return
         try:
-            out = write_python_script(self.project, path)
+            out = write_python_script(self.project, path, preferences=self.preferences)
         except Exception as exc:
-            messagebox.showerror("Erro ao exportar .py", str(exc), parent=self.root)
+            messagebox.showerror(t("msg.export_err_title"), str(exc), parent=self.root)
             return
-        self._set_status(f"Script Python exportado com sucesso: {out.name}")
-        messagebox.showinfo("Exportação concluída", f"Script standalone salvo em:\n{out}", parent=self.root)
+        self._set_status(t("status.exported", name=out.name))
+        messagebox.showinfo(t("msg.export_done_title"), t("msg.export_done_body", path=out), parent=self.root)
 
     # =========================================================================
     # Execução, Minimização, Destaque em Tempo Real e Restauração (UC-10, UC-11)
@@ -927,7 +1027,7 @@ class PyAutoGUIApp:
         cfg, err = self.execution_panel.read_config()
         if err or cfg is None:
             if show_errors:
-                messagebox.showerror("Erro de validação", err or "Configuração inválida.", parent=self.root)
+                messagebox.showerror(t("msg.validation_err_title"), err or t("msg.invalid_cfg_title"), parent=self.root)
             return False
         self.project.execution = cfg
 
@@ -935,8 +1035,8 @@ class PyAutoGUIApp:
         if errors:
             if show_errors:
                 messagebox.showerror(
-                    "Não foi possível executar",
-                    "Corrija os pontos abaixo antes de executar:\n\n• " + "\n• ".join(errors),
+                    t("msg.run_blocked_title"),
+                    t("msg.run_blocked_body", errors="\n• ".join(errors)),
                     parent=self.root,
                 )
             return False
@@ -944,7 +1044,6 @@ class PyAutoGUIApp:
         self._set_running_ui_state(True)
         self._running_block_index = None
 
-        # Minimiza imediatamente ANTES da contagem regressiva (PRD 3.3 / UC-10)
         if self.project.execution.minimize_on_run:
             self._minimized_for_run = True
             try:
@@ -958,21 +1057,22 @@ class PyAutoGUIApp:
             self.project,
             matrix=self.matrix,
             skip_countdown=skip_countdown,
+            preferences=self.preferences,
         )
         if start_errors:
             self._restore_window_if_needed()
             self._set_running_ui_state(False)
             if show_errors:
-                messagebox.showerror("Erro ao iniciar", "\n".join(start_errors), parent=self.root)
+                messagebox.showerror(t("msg.run_start_err_title"), "\n".join(start_errors), parent=self.root)
             return False
 
-        self._set_status("Preparando execução...")
+        self._set_status(t("status.preparing"))
         return True
 
     def stop_execution(self) -> None:
         if self.executor.is_running:
             self.executor.stop()
-            self._set_status("Solicitando parada de emergência...")
+            self._set_status(t("status.stopping"))
 
     def _enqueue_execution_event(self, event: ExecutionEvent) -> None:
         self._event_queue.put(event)
@@ -982,7 +1082,6 @@ class PyAutoGUIApp:
             self._poll_after_id = self.root.after(20, self._drain_queues)
 
     def _drain_queues(self) -> None:
-        # 1) Drena tarefas síncronas da thread principal (ex.: clipboard UTF-8)
         while True:
             try:
                 task = self._ui_task_queue.get_nowait()
@@ -990,7 +1089,6 @@ class PyAutoGUIApp:
                 break
             task()
 
-        # 2) Drena eventos do executor
         while True:
             try:
                 ev = self._event_queue.get_nowait()
@@ -1003,10 +1101,11 @@ class PyAutoGUIApp:
     def _handle_execution_event(self, event: ExecutionEvent) -> None:
         if event.kind == "countdown":
             self._set_status(event.message)
-            self._progress_var.set(f"Contagem: {event.remaining_seconds}s")
+            self._progress_var.set(t("footer.countdown", seconds=event.remaining_seconds))
         elif event.kind == "iteration_start":
             self._set_status(event.message)
-            self._progress_var.set(f"Progresso: {event.iteration_index} / {event.total_iterations}")
+            self._last_progress = (event.iteration_index, event.total_iterations)
+            self._progress_var.set(t("footer.progress", current=event.iteration_index, total=event.total_iterations))
         elif event.kind == "block_start":
             self._highlight_running_block(event.block_index)
             self._set_status(event.message)
@@ -1015,10 +1114,11 @@ class PyAutoGUIApp:
             self._highlight_running_block(None)
             self._restore_window_if_needed()
             self._set_running_ui_state(False)
-            self._progress_var.set(f"Progresso: {event.iteration_index} / {event.total_iterations}")
+            self._last_progress = (event.iteration_index, event.total_iterations)
+            self._progress_var.set(t("footer.progress", current=event.iteration_index, total=event.total_iterations))
             self._set_status(event.message)
             if event.finish_status == "error":
-                messagebox.showerror("Erro durante execução", event.message, parent=self.root)
+                messagebox.showerror(t("msg.run_err_title"), event.message, parent=self.root)
 
     def _highlight_running_block(self, block_index: int | None) -> None:
         self._running_block_index = block_index
@@ -1038,7 +1138,6 @@ class PyAutoGUIApp:
         try:
             self.root.state("normal")
         except tk.TclError:
-            # Alguns window managers Linux (X11) não aceitam state("normal") diretamente
             pass
         try:
             self.root.lift()
@@ -1063,14 +1162,14 @@ class PyAutoGUIApp:
         self._update_window_title()
 
     def _update_window_title(self) -> None:
-        fname = self.project_path.name if self.project_path else "Sem título.json"
+        fname = self.project_path.name if self.project_path else t("app.untitled")
         prefix = "*" if self.dirty else ""
         mode_tag = " [DRY-RUN]" if self.dry_run else ""
         self._project_file_var.set(f"{prefix}{fname}")
-        self.root.title(f"{prefix}{fname} — PyAutoGUI-UI{mode_tag}")
+        self.root.title(t("app.title", prefix=prefix, filename=fname, mode_tag=mode_tag))
 
     def _set_status(self, message: str) -> None:
-        self._status_var.set(f"Status: {message}")
+        self._status_var.set(t("footer.status_prefix", message=message))
 
     def _update_summaries(self) -> None:
         selected_rows = self.spreadsheet_panel.get_selected_row_count()

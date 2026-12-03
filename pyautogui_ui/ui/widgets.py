@@ -7,6 +7,7 @@ from tkinter import ttk
 from typing import Callable
 
 from ..models.blocks import ActionBlock
+from ..services.i18n import t
 from .icons import draw_icon
 from .theme import BLOCK_VISUALS, Theme, mono_font, ui_font
 
@@ -61,6 +62,9 @@ class Tooltip:
         widget.bind("<Leave>", self._hide, add="+")
         widget.bind("<ButtonPress>", self._hide, add="+")
         widget.bind("<Destroy>", self._hide, add="+")
+
+    def set_text(self, text: str) -> None:
+        self._text = text
 
     def _schedule(self, _event: tk.Event | None = None) -> None:
         self._cancel()
@@ -161,8 +165,7 @@ class RoundedButton(tk.Canvas):
         self.bind("<Leave>", self._on_leave)
         self.bind("<ButtonRelease-1>", self._on_click)
 
-        if tooltip:
-            Tooltip(self, tooltip)
+        self._tooltip: Tooltip | None = Tooltip(self, tooltip) if tooltip else None
 
         self._redraw()
 
@@ -176,6 +179,12 @@ class RoundedButton(tk.Canvas):
     def set_text(self, text: str) -> None:
         self._text = text
         self._redraw()
+
+    def set_tooltip(self, text: str) -> None:
+        if self._tooltip is not None:
+            self._tooltip.set_text(text)
+        elif text:
+            self._tooltip = Tooltip(self, text)
 
     def _on_enter(self, _event: tk.Event) -> None:
         if not self._enabled:
@@ -269,9 +278,14 @@ class IconActionButton(tk.Canvas):
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
         self.bind("<ButtonRelease-1>", self._on_click)
-        if tooltip:
-            Tooltip(self, tooltip)
+        self._tooltip: Tooltip | None = Tooltip(self, tooltip) if tooltip else None
         self._redraw()
+
+    def set_tooltip(self, text: str) -> None:
+        if self._tooltip is not None:
+            self._tooltip.set_text(text)
+        elif text:
+            self._tooltip = Tooltip(self, text)
 
     def set_parent_bg(self, bg: str) -> None:
         self._parent_bg = bg
@@ -451,7 +465,7 @@ class BlockCard(tk.Frame):
         self._badge.create_text(
             26,
             12,
-            text=visual["badge"],
+            text=t(f"badge.{block.type}"),
             fill=visual["color"],
             font=ui_font(8, "bold"),
             anchor="w",
@@ -476,16 +490,16 @@ class BlockCard(tk.Frame):
         self.bind("<Configure>", self._on_card_resize, add="+")
 
         self._btn_up = IconActionButton(
-            self._actions_frame, "up", lambda: on_move_up(index), parent_bg=bg, tooltip="Mover para cima"
+            self._actions_frame, "up", lambda: on_move_up(index), parent_bg=bg, tooltip=t("card.tip.up")
         )
         self._btn_down = IconActionButton(
-            self._actions_frame, "down", lambda: on_move_down(index), parent_bg=bg, tooltip="Mover para baixo"
+            self._actions_frame, "down", lambda: on_move_down(index), parent_bg=bg, tooltip=t("card.tip.down")
         )
         self._btn_edit = IconActionButton(
-            self._actions_frame, "edit", lambda: on_edit(index), parent_bg=bg, tooltip="Editar bloco (Duplo clique)"
+            self._actions_frame, "edit", lambda: on_edit(index), parent_bg=bg, tooltip=t("card.tip.edit")
         )
         self._btn_dup = IconActionButton(
-            self._actions_frame, "duplicate", lambda: on_duplicate(index), parent_bg=bg, tooltip="Duplicar bloco (Ctrl+D)"
+            self._actions_frame, "duplicate", lambda: on_duplicate(index), parent_bg=bg, tooltip=t("card.tip.duplicate")
         )
         self._btn_del = IconActionButton(
             self._actions_frame,
@@ -495,7 +509,7 @@ class BlockCard(tk.Frame):
             hover_color=Theme.ACCENT_DANGER,
             hover_bg=Theme.ACCENT_DANGER_BG,
             parent_bg=bg,
-            tooltip="Excluir bloco (Delete)",
+            tooltip=t("card.tip.delete"),
         )
 
         self._btn_up.pack(side="left", padx=1)

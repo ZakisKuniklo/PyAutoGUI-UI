@@ -18,6 +18,7 @@ from ..models.blocks import (
     TypeTextBlock,
     WaitBlock,
 )
+from ..models.preferences import AppPreferences, PyAutoGUISettings
 from ..models.project import AutomationProject
 from .spreadsheet import (
     IndexedRow,
@@ -39,6 +40,13 @@ class AutomationBackend(Protocol):
     def enable_failsafe(self) -> None: ...
 
     def set_pause(self, seconds: float) -> None: ...
+
+    def apply_settings(
+        self,
+        settings: PyAutoGUISettings,
+        pause_override: float | None = None,
+        paste_settle_seconds: float | None = None,
+    ) -> None: ...
 
     def check_failsafe(self) -> None: ...
 
@@ -108,8 +116,28 @@ class PyAutoGUIBackend:
         lib = self._lib()
         lib.PAUSE = max(0.0, float(seconds))
 
+    def apply_settings(
+        self,
+        settings: PyAutoGUISettings,
+        pause_override: float | None = None,
+        paste_settle_seconds: float | None = None,
+    ) -> None:
+        lib = self._lib()
+        lib.FAILSAFE = bool(settings.failsafe)
+        effective_pause = settings.pause if pause_override is None else pause_override
+        lib.PAUSE = max(0.0, float(effective_pause))
+        lib.MINIMUM_DURATION = max(0.0, float(settings.minimum_duration))
+        lib.MINIMUM_SLEEP = max(0.0, float(settings.minimum_sleep))
+        lib.DARWIN_CATCH_UP_TIME = max(0.0, float(settings.darwin_catch_up_time))
+        lib.LOG_SCREENSHOTS = bool(settings.log_screenshots)
+        lib.LOG_SCREENSHOTS_LIMIT = max(1, int(settings.log_screenshots_limit))
+        if paste_settle_seconds is not None:
+            self._paste_settle_seconds = max(0.0, float(paste_settle_seconds))
+
     def check_failsafe(self) -> None:
         lib = self._lib()
+        if not bool(getattr(lib, "FAILSAFE", True)):
+            return
         self._wrap_call(lib.failSafeCheck)
 
     def get_mouse_position(self) -> tuple[int, int]:
@@ -216,6 +244,8 @@ class DryRunBackend:
     ) -> None:
         self.failsafe_enabled: bool = False
         self.pause_seconds: float = 0.1
+        self.paste_settle_seconds: float = 0.15
+        self.applied_settings: PyAutoGUISettings | None = None
         self.simulated_position = simulated_position
         self.failsafe_on_check_call = failsafe_on_check_call
         self.failsafe_checks: int = 0
@@ -227,7 +257,22 @@ class DryRunBackend:
     def set_pause(self, seconds: float) -> None:
         self.pause_seconds = max(0.0, float(seconds))
 
+    def apply_settings(
+        self,
+        settings: PyAutoGUISettings,
+        pause_override: float | None = None,
+        paste_settle_seconds: float | None = None,
+    ) -> None:
+        self.applied_settings = settings
+        self.failsafe_enabled = bool(settings.failsafe)
+        effective_pause = settings.pause if pause_override is None else pause_override
+        self.pause_seconds = max(0.0, float(effective_pause))
+        if paste_settle_seconds is not None:
+            self.paste_settle_seconds = max(0.0, float(paste_settle_seconds))
+
     def check_failsafe(self) -> None:
+        if not self.failsafe_enabled:
+            return
         self.failsafe_checks += 1
         if (
             self.failsafe_on_check_call is not None
@@ -389,6 +434,7 @@ class AutomationExecutor:
         project: AutomationProject,
         matrix: SpreadsheetMatrix | None = None,
         skip_countdown: bool = False,
+        preferences: AppPreferences | None = None,
     ) -> list[str]:
         """Valida e inicia a execução em thread separada. Retorna erros se houver."""
         if self.is_running:
@@ -402,11 +448,20 @@ class AutomationExecutor:
         # Cópia defensiva de referências essenciais para a thread
         blocks = list(project.blocks)
         exec_cfg = project.execution
+        prefs = preferences or AppPreferences()
         countdown = 0 if skip_countdown else exec_cfg.countdown_seconds
 
         self._thread = threading.Thread(
             target=self._run_worker,
-            args=(blocks, exec_cfg.mode, exec_cfg.repeat_count, countdown, exec_cfg.pause_seconds, resolved_rows),
+            args=(
+                blocks,
+                exec_cfg.mode,
+                exec_cfg.repeat_count,
+                countdown,
+                exec_cfg.pause_seconds,
+                prefs,
+                resolved_rows,
+            ),
             name="PyAutoGUI-UI-Executor",
             daemon=True,
         )
@@ -479,6 +534,7 @@ class AutomationExecutor:
         repeat_count: int,
         countdown_seconds: int,
         pause_seconds: float,
+        preferences: AppPreferences,
         resolved_rows: list[IndexedRow],
     ) -> None:
         finish_status: FinishStatus = "completed"
@@ -500,8 +556,11 @@ class AutomationExecutor:
         total_iterations = len(iterations)
 
         try:
-            self._backend.enable_failsafe()
-            self._backend.set_pause(pause_seconds)
+            self._backend.apply_settings(
+                preferences.pyautogui,
+                pause_override=pause_seconds,
+                paste_settle_seconds=preferences.paste_settle_seconds,
+            )
 
             # Contagem regressiva configurável (1s a 10s)
             for remaining in range(countdown_seconds, 0, -1):

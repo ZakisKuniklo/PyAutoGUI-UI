@@ -20,6 +20,7 @@ from ..models.blocks import (
     format_key_display,
     normalize_key_name,
 )
+from ..services.i18n import t
 from .capture_popup import capture_coordinates
 from .theme import Theme, mono_font, style_entry, ui_font
 from .widgets import RoundedButton
@@ -99,7 +100,7 @@ class _BaseBlockDialog(tk.Toplevel):
 
         RoundedButton(
             footer,
-            text="Salvar Bloco",
+            text=t("dlg.save_block"),
             command=self._on_confirm,
             bg_color=Theme.ACCENT_TEXT,
             hover_color=Theme.ACCENT_TEXT_HOVER,
@@ -113,7 +114,7 @@ class _BaseBlockDialog(tk.Toplevel):
 
         RoundedButton(
             footer,
-            text="Cancelar",
+            text=t("dlg.cancel"),
             command=self._on_cancel,
             bg_color=Theme.BG_BUTTON,
             hover_color=Theme.BG_BUTTON_HOVER,
@@ -173,14 +174,14 @@ def _parse_int(raw: str, label: str) -> int:
     try:
         return int(raw.strip())
     except ValueError as exc:
-        raise ValueError(f"{label} deve ser um número inteiro válido.") from exc
+        raise ValueError(t("dlg.err_int", label=label)) from exc
 
 
 def _parse_float(raw: str, label: str) -> float:
     try:
         return float(raw.strip().replace(",", "."))
     except ValueError as exc:
-        raise ValueError(f"{label} deve ser um número válido.") from exc
+        raise ValueError(t("dlg.err_float", label=label)) from exc
 
 
 def _make_label(parent: tk.Misc, text: str) -> tk.Label:
@@ -195,7 +196,7 @@ class ClickBlockDialog(_BaseBlockDialog):
         initial: ClickBlock | None = None,
     ) -> None:
         self._get_pos_fn = get_pos_fn
-        title = "Editar Clique do Mouse" if initial else "Adicionar Clique do Mouse"
+        title = t("dlg.click.edit") if initial else t("dlg.click.add")
         super().__init__(parent, title, width=460, height=340)
 
         blk = initial or ClickBlock(x=0, y=0, click_type="left", duration=0.0)
@@ -204,22 +205,19 @@ class ClickBlockDialog(_BaseBlockDialog):
         self._type_var = tk.StringVar(value=blk.click_type)
         self._dur_var = tk.StringVar(value=str(blk.duration))
 
-        # Coordenadas + botão capturar
-        _make_label(self.form_frame, "Coordenadas na Tela (aceita valores negativos em multi-monitor)").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.click.coords")).pack(fill="x")
         coord_row = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         coord_row.pack(fill="x", pady=(4, 12))
 
         tk.Label(coord_row, text="X:", bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, font=mono_font(10, "bold")).pack(side="left")
-        x_entry = style_entry(tk.Entry(coord_row, textvariable=self._x_var, width=9, font=mono_font(10)))
-        x_entry.pack(side="left", padx=(4, 12), ipady=4)
+        style_entry(tk.Entry(coord_row, textvariable=self._x_var, width=9, font=mono_font(10))).pack(side="left", padx=(4, 12), ipady=4)
 
         tk.Label(coord_row, text="Y:", bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, font=mono_font(10, "bold")).pack(side="left")
-        y_entry = style_entry(tk.Entry(coord_row, textvariable=self._y_var, width=9, font=mono_font(10)))
-        y_entry.pack(side="left", padx=(4, 12), ipady=4)
+        style_entry(tk.Entry(coord_row, textvariable=self._y_var, width=9, font=mono_font(10))).pack(side="left", padx=(4, 12), ipady=4)
 
         RoundedButton(
             coord_row,
-            text="Capturar Posição",
+            text=t("dlg.capture_pos"),
             icon="target",
             command=self._capture,
             bg_color=Theme.ACCENT_MOUSE,
@@ -233,11 +231,10 @@ class ClickBlockDialog(_BaseBlockDialog):
             parent_bg=Theme.BG_PANEL,
         ).pack(side="right")
 
-        # Tipo de clique
-        _make_label(self.form_frame, "Tipo de Clique").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.click.type")).pack(fill="x")
         radio_row = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         radio_row.pack(fill="x", pady=(4, 12))
-        for val, lbl in (("left", "Esquerdo"), ("right", "Direito"), ("double_left", "Duplo Clique (Esquerdo)")):
+        for val, lbl in (("left", t("dlg.click.left")), ("right", t("dlg.click.right")), ("double_left", t("dlg.click.double"))):
             tk.Radiobutton(
                 radio_row,
                 text=lbl,
@@ -251,13 +248,11 @@ class ClickBlockDialog(_BaseBlockDialog):
                 font=ui_font(9),
             ).pack(side="left", padx=(0, 14))
 
-        # Duração
-        _make_label(self.form_frame, "Duração do movimento em segundos (opcional, padrão 0.0)").pack(fill="x")
-        dur_entry = style_entry(tk.Entry(self.form_frame, textvariable=self._dur_var, width=12, font=mono_font(10)))
-        dur_entry.pack(anchor="w", pady=(4, 0), ipady=4)
+        _make_label(self.form_frame, t("dlg.click.duration")).pack(fill="x")
+        style_entry(tk.Entry(self.form_frame, textvariable=self._dur_var, width=12, font=mono_font(10))).pack(anchor="w", pady=(4, 0), ipady=4)
 
     def _capture(self) -> None:
-        pos = capture_coordinates(self, self._get_pos_fn, title="Capturar Posição do Clique")
+        pos = capture_coordinates(self, self._get_pos_fn, title=t("capture.click_title"))
         if pos is not None:
             self._x_var.set(str(pos[0]))
             self._y_var.set(str(pos[1]))
@@ -265,9 +260,9 @@ class ClickBlockDialog(_BaseBlockDialog):
 
     def _build_block(self) -> ActionBlock | None:
         try:
-            x = _parse_int(self._x_var.get(), "Coordenada X")
-            y = _parse_int(self._y_var.get(), "Coordenada Y")
-            duration = _parse_float(self._dur_var.get() or "0", "Duração")
+            x = _parse_int(self._x_var.get(), "X")
+            y = _parse_int(self._y_var.get(), "Y")
+            duration = _parse_float(self._dur_var.get() or "0", "Duration")
         except ValueError as exc:
             self.show_error(str(exc))
             return None
@@ -282,7 +277,7 @@ class MoveBlockDialog(_BaseBlockDialog):
         initial: MoveBlock | None = None,
     ) -> None:
         self._get_pos_fn = get_pos_fn
-        title = "Editar Mover Mouse" if initial else "Adicionar Mover Mouse (moveTo)"
+        title = t("dlg.move.edit") if initial else t("dlg.move.add")
         super().__init__(parent, title, width=460, height=280)
 
         blk = initial or MoveBlock(x=0, y=0, duration=0.2)
@@ -290,7 +285,7 @@ class MoveBlockDialog(_BaseBlockDialog):
         self._y_var = tk.StringVar(value=str(blk.y))
         self._dur_var = tk.StringVar(value=str(blk.duration))
 
-        _make_label(self.form_frame, "Posição de Destino (X, Y)").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.move.coords")).pack(fill="x")
         coord_row = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         coord_row.pack(fill="x", pady=(4, 12))
 
@@ -302,7 +297,7 @@ class MoveBlockDialog(_BaseBlockDialog):
 
         RoundedButton(
             coord_row,
-            text="Capturar Posição",
+            text=t("dlg.capture_pos"),
             icon="target",
             command=self._capture,
             bg_color=Theme.ACCENT_MOUSE,
@@ -316,11 +311,11 @@ class MoveBlockDialog(_BaseBlockDialog):
             parent_bg=Theme.BG_PANEL,
         ).pack(side="right")
 
-        _make_label(self.form_frame, "Duração do movimento em segundos (0 = imediato)").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.move.duration")).pack(fill="x")
         style_entry(tk.Entry(self.form_frame, textvariable=self._dur_var, width=12, font=mono_font(10))).pack(anchor="w", pady=(4, 0), ipady=4)
 
     def _capture(self) -> None:
-        pos = capture_coordinates(self, self._get_pos_fn, title="Capturar Destino do Mouse")
+        pos = capture_coordinates(self, self._get_pos_fn, title=t("capture.move_title"))
         if pos is not None:
             self._x_var.set(str(pos[0]))
             self._y_var.set(str(pos[1]))
@@ -328,9 +323,9 @@ class MoveBlockDialog(_BaseBlockDialog):
 
     def _build_block(self) -> ActionBlock | None:
         try:
-            x = _parse_int(self._x_var.get(), "Coordenada X")
-            y = _parse_int(self._y_var.get(), "Coordenada Y")
-            duration = _parse_float(self._dur_var.get() or "0", "Duração")
+            x = _parse_int(self._x_var.get(), "X")
+            y = _parse_int(self._y_var.get(), "Y")
+            duration = _parse_float(self._dur_var.get() or "0", "Duration")
         except ValueError as exc:
             self.show_error(str(exc))
             return None
@@ -345,7 +340,7 @@ class DragBlockDialog(_BaseBlockDialog):
         initial: DragBlock | None = None,
     ) -> None:
         self._get_pos_fn = get_pos_fn
-        title = "Editar Arrastar e Soltar" if initial else "Adicionar Arrastar e Soltar (dragTo)"
+        title = t("dlg.drag.edit") if initial else t("dlg.drag.add")
         super().__init__(parent, title, width=480, height=390)
 
         blk = initial or DragBlock(start_x=0, start_y=0, end_x=100, end_y=100, button="left", duration=0.4)
@@ -356,8 +351,7 @@ class DragBlockDialog(_BaseBlockDialog):
         self._btn_var = tk.StringVar(value=blk.button)
         self._dur_var = tk.StringVar(value=str(blk.duration))
 
-        # Origem
-        _make_label(self.form_frame, "Ponto de Origem (X1, Y1)").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.drag.origin")).pack(fill="x")
         r1 = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         r1.pack(fill="x", pady=(4, 10))
         tk.Label(r1, text="X1:", bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, font=mono_font(10, "bold")).pack(side="left")
@@ -365,14 +359,13 @@ class DragBlockDialog(_BaseBlockDialog):
         tk.Label(r1, text="Y1:", bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, font=mono_font(10, "bold")).pack(side="left")
         style_entry(tk.Entry(r1, textvariable=self._sy_var, width=8, font=mono_font(10))).pack(side="left", padx=(4, 10), ipady=4)
         RoundedButton(
-            r1, text="Capturar Origem", icon="target", command=self._capture_start,
+            r1, text=t("dlg.capture_origin"), icon="target", command=self._capture_start,
             bg_color=Theme.ACCENT_MOUSE, hover_color=Theme.ACCENT_MOUSE_HOVER,
             fg_color="#FFFFFF", border_color=Theme.ACCENT_MOUSE,
             height=30, width=155, font_size=9, font_weight="bold", parent_bg=Theme.BG_PANEL,
         ).pack(side="right")
 
-        # Destino
-        _make_label(self.form_frame, "Ponto de Destino (X2, Y2)").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.drag.dest")).pack(fill="x")
         r2 = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         r2.pack(fill="x", pady=(4, 12))
         tk.Label(r2, text="X2:", bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, font=mono_font(10, "bold")).pack(side="left")
@@ -380,22 +373,21 @@ class DragBlockDialog(_BaseBlockDialog):
         tk.Label(r2, text="Y2:", bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, font=mono_font(10, "bold")).pack(side="left")
         style_entry(tk.Entry(r2, textvariable=self._ey_var, width=8, font=mono_font(10))).pack(side="left", padx=(4, 10), ipady=4)
         RoundedButton(
-            r2, text="Capturar Destino", icon="target", command=self._capture_end,
+            r2, text=t("dlg.capture_dest"), icon="target", command=self._capture_end,
             bg_color=Theme.ACCENT_MOUSE, hover_color=Theme.ACCENT_MOUSE_HOVER,
             fg_color="#FFFFFF", border_color=Theme.ACCENT_MOUSE,
             height=30, width=155, font_size=9, font_weight="bold", parent_bg=Theme.BG_PANEL,
         ).pack(side="right")
 
-        # Botão e duração
         opts = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         opts.pack(fill="x", pady=(2, 0))
 
         left_col = tk.Frame(opts, bg=Theme.BG_PANEL)
         left_col.pack(side="left", fill="x", expand=True)
-        _make_label(left_col, "Botão do Mouse").pack(fill="x")
+        _make_label(left_col, t("dlg.drag.button")).pack(fill="x")
         br = tk.Frame(left_col, bg=Theme.BG_PANEL)
         br.pack(anchor="w", pady=(4, 0))
-        for val, lbl in (("left", "Esquerdo"), ("right", "Direito")):
+        for val, lbl in (("left", t("dlg.click.left")), ("right", t("dlg.click.right"))):
             tk.Radiobutton(
                 br, text=lbl, variable=self._btn_var, value=val,
                 bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, selectcolor=Theme.BG_INPUT,
@@ -404,18 +396,18 @@ class DragBlockDialog(_BaseBlockDialog):
 
         right_col = tk.Frame(opts, bg=Theme.BG_PANEL)
         right_col.pack(side="right")
-        _make_label(right_col, "Duração (s, > 0)").pack(fill="x")
+        _make_label(right_col, t("dlg.drag.duration")).pack(fill="x")
         style_entry(tk.Entry(right_col, textvariable=self._dur_var, width=10, font=mono_font(10))).pack(anchor="w", pady=(4, 0), ipady=4)
 
     def _capture_start(self) -> None:
-        pos = capture_coordinates(self, self._get_pos_fn, title="Capturar Origem do Arraste")
+        pos = capture_coordinates(self, self._get_pos_fn, title=t("capture.drag_start_title"))
         if pos is not None:
             self._sx_var.set(str(pos[0]))
             self._sy_var.set(str(pos[1]))
         self.focus_force()
 
     def _capture_end(self) -> None:
-        pos = capture_coordinates(self, self._get_pos_fn, title="Capturar Destino do Arraste")
+        pos = capture_coordinates(self, self._get_pos_fn, title=t("capture.drag_end_title"))
         if pos is not None:
             self._ex_var.set(str(pos[0]))
             self._ey_var.set(str(pos[1]))
@@ -423,11 +415,11 @@ class DragBlockDialog(_BaseBlockDialog):
 
     def _build_block(self) -> ActionBlock | None:
         try:
-            sx = _parse_int(self._sx_var.get(), "X origem")
-            sy = _parse_int(self._sy_var.get(), "Y origem")
-            ex = _parse_int(self._ex_var.get(), "X destino")
-            ey = _parse_int(self._ey_var.get(), "Y destino")
-            dur = _parse_float(self._dur_var.get(), "Duração")
+            sx = _parse_int(self._sx_var.get(), "X1")
+            sy = _parse_int(self._sy_var.get(), "Y1")
+            ex = _parse_int(self._ex_var.get(), "X2")
+            ey = _parse_int(self._ey_var.get(), "Y2")
+            dur = _parse_float(self._dur_var.get(), "Duration")
         except ValueError as exc:
             self.show_error(str(exc))
             return None
@@ -442,7 +434,7 @@ class ScrollBlockDialog(_BaseBlockDialog):
         initial: ScrollBlock | None = None,
     ) -> None:
         self._get_pos_fn = get_pos_fn
-        title = "Editar Rolagem (Scroll)" if initial else "Adicionar Rolagem (Scroll)"
+        title = t("dlg.scroll.edit") if initial else t("dlg.scroll.add")
         super().__init__(parent, title, width=470, height=380)
 
         blk = initial or ScrollBlock(direction="down", amount=300, use_position=False)
@@ -452,22 +444,22 @@ class ScrollBlockDialog(_BaseBlockDialog):
         self._x_var = tk.StringVar(value="" if blk.x is None else str(blk.x))
         self._y_var = tk.StringVar(value="" if blk.y is None else str(blk.y))
 
-        _make_label(self.form_frame, "Direção da Rolagem").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.scroll.direction")).pack(fill="x")
         dr = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         dr.pack(fill="x", pady=(4, 10))
-        for val, lbl in (("down", "Para Baixo"), ("up", "Para Cima")):
+        for val, lbl in (("down", t("dlg.scroll.down")), ("up", t("dlg.scroll.up"))):
             tk.Radiobutton(
                 dr, text=lbl, variable=self._dir_var, value=val,
                 bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, selectcolor=Theme.BG_INPUT,
                 activebackground=Theme.BG_PANEL, activeforeground=Theme.TEXT_PRIMARY, font=ui_font(9),
             ).pack(side="left", padx=(0, 16))
 
-        _make_label(self.form_frame, "Intensidade (inteiro positivo; ex.: 300 no Windows ou 3–10 no Linux)").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.scroll.amount")).pack(fill="x")
         style_entry(tk.Entry(self.form_frame, textvariable=self._amt_var, width=12, font=mono_font(10))).pack(anchor="w", pady=(4, 10), ipady=4)
 
         tk.Checkbutton(
             self.form_frame,
-            text="Mover para posição (X, Y) antes de rolar",
+            text=t("dlg.scroll.use_pos"),
             variable=self._use_pos_var,
             command=self._toggle_pos,
             bg=Theme.BG_PANEL,
@@ -489,7 +481,7 @@ class ScrollBlockDialog(_BaseBlockDialog):
         self._y_entry.pack(side="left", padx=(4, 12), ipady=4)
 
         self._cap_btn = RoundedButton(
-            coord_row, text="Capturar Posição", icon="target", command=self._capture,
+            coord_row, text=t("dlg.capture_pos"), icon="target", command=self._capture,
             bg_color=Theme.ACCENT_MOUSE, hover_color=Theme.ACCENT_MOUSE_HOVER,
             fg_color="#FFFFFF", border_color=Theme.ACCENT_MOUSE,
             height=30, width=155, font_size=9, font_weight="bold", parent_bg=Theme.BG_PANEL,
@@ -505,7 +497,7 @@ class ScrollBlockDialog(_BaseBlockDialog):
         self._cap_btn.set_enabled(enabled)
 
     def _capture(self) -> None:
-        pos = capture_coordinates(self, self._get_pos_fn, title="Capturar Posição da Rolagem")
+        pos = capture_coordinates(self, self._get_pos_fn, title=t("capture.scroll_title"))
         if pos is not None:
             self._x_var.set(str(pos[0]))
             self._y_var.set(str(pos[1]))
@@ -513,10 +505,10 @@ class ScrollBlockDialog(_BaseBlockDialog):
 
     def _build_block(self) -> ActionBlock | None:
         try:
-            amount = _parse_int(self._amt_var.get(), "Intensidade")
+            amount = _parse_int(self._amt_var.get(), "Amount")
             use_pos = self._use_pos_var.get()
-            x = _parse_int(self._x_var.get(), "Coordenada X") if use_pos else None
-            y = _parse_int(self._y_var.get(), "Coordenada Y") if use_pos else None
+            x = _parse_int(self._x_var.get(), "X") if use_pos else None
+            y = _parse_int(self._y_var.get(), "Y") if use_pos else None
         except ValueError as exc:
             self.show_error(str(exc))
             return None
@@ -537,7 +529,7 @@ class TypeTextBlockDialog(_BaseBlockDialog):
         initial: TypeTextBlock | None = None,
     ) -> None:
         self._headers = list(available_headers or [])
-        title = "Editar Digitar Texto" if initial else "Adicionar Digitar Texto"
+        title = t("dlg.text.edit") if initial else t("dlg.text.add")
         super().__init__(parent, title, width=520, height=455)
 
         blk = initial or TypeTextBlock(text="", input_mode="paste_utf8", interval=MIN_ASCII_KEY_INTERVAL)
@@ -547,12 +539,11 @@ class TypeTextBlockDialog(_BaseBlockDialog):
         self._interval_var = tk.StringVar(value=f"{display_interval:g}")
         self._col_var = tk.StringVar(value=self._headers[0] if self._headers else "")
 
-        _make_label(self.form_frame, "Texto ou Template com placeholders {Coluna}").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.text.label")).pack(fill="x")
         self._text_entry = style_entry(tk.Entry(self.form_frame, textvariable=self._text_var, font=mono_font(10)))
         self._text_entry.pack(fill="x", pady=(4, 6), ipady=6)
         self._text_var.trace_add("write", lambda *_: self._check_placeholders())
 
-        # Aviso dinâmico de placeholder inexistente (UC-04 FE-02)
         self._warn_var = tk.StringVar(value="")
         tk.Label(
             self.form_frame,
@@ -563,7 +554,6 @@ class TypeTextBlockDialog(_BaseBlockDialog):
             anchor="w",
         ).pack(fill="x", pady=(0, 8))
 
-        # Seletor de colunas da planilha
         sheet_box = tk.Frame(
             self.form_frame,
             bg=Theme.BG_CARD,
@@ -576,7 +566,7 @@ class TypeTextBlockDialog(_BaseBlockDialog):
 
         tk.Label(
             sheet_box,
-            text="Colunas da Planilha (dados dinâmicos)",
+            text=t("dlg.text.sheet_cols"),
             bg=Theme.BG_CARD,
             fg=Theme.TEXT_SECONDARY,
             font=ui_font(9, "bold"),
@@ -598,7 +588,7 @@ class TypeTextBlockDialog(_BaseBlockDialog):
 
             RoundedButton(
                 row,
-                text="Inserir {Coluna}",
+                text=t("dlg.text.insert_col"),
                 command=self._insert_placeholder,
                 bg_color=Theme.BG_BUTTON,
                 hover_color=Theme.BG_BUTTON_HOVER,
@@ -610,7 +600,7 @@ class TypeTextBlockDialog(_BaseBlockDialog):
 
             RoundedButton(
                 row,
-                text="Usar só esta",
+                text=t("dlg.text.use_only"),
                 command=self._use_only_column,
                 bg_color=Theme.BG_BUTTON,
                 hover_color=Theme.BG_BUTTON_HOVER,
@@ -622,7 +612,7 @@ class TypeTextBlockDialog(_BaseBlockDialog):
         else:
             tk.Label(
                 sheet_box,
-                text="Nenhuma planilha carregada. Carregue um .xlsx ou .csv no painel direito para usar placeholders {Coluna}.",
+                text=t("dlg.text.no_sheet"),
                 bg=Theme.BG_CARD,
                 fg=Theme.TEXT_MUTED,
                 font=ui_font(8),
@@ -631,11 +621,10 @@ class TypeTextBlockDialog(_BaseBlockDialog):
                 anchor="w",
             ).pack(fill="x")
 
-        # Modo de entrada
-        _make_label(self.form_frame, "Modo de Digitação").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.text.mode")).pack(fill="x")
         tk.Radiobutton(
             self.form_frame,
-            text="Colar UTF-8 (via área de transferência — suporta acentos e ç) [Recomendado]",
+            text=t("dlg.text.mode_utf8"),
             variable=self._mode_var,
             value="paste_utf8",
             command=self._toggle_interval,
@@ -649,7 +638,7 @@ class TypeTextBlockDialog(_BaseBlockDialog):
 
         tk.Radiobutton(
             self.form_frame,
-            text="Digitação tecla a tecla (ASCII — pyautogui.write)",
+            text=t("dlg.text.mode_ascii"),
             variable=self._mode_var,
             value="type_ascii",
             command=self._toggle_interval,
@@ -665,7 +654,7 @@ class TypeTextBlockDialog(_BaseBlockDialog):
         int_row.pack(fill="x")
         tk.Label(
             int_row,
-            text=f"Intervalo entre teclas (s, modo ASCII — mín. {MIN_ASCII_KEY_INTERVAL:g}):",
+            text=t("dlg.text.interval", min=f"{MIN_ASCII_KEY_INTERVAL:g}"),
             bg=Theme.BG_PANEL,
             fg=Theme.TEXT_SECONDARY,
             font=ui_font(9),
@@ -709,11 +698,11 @@ class TypeTextBlockDialog(_BaseBlockDialog):
             self._warn_var.set("")
             return
         if not self._headers:
-            self._warn_var.set(f"Aviso: placeholders {', '.join(cols)} exigem uma planilha carregada ao executar.")
+            self._warn_var.set(t("dlg.text.warn_no_sheet", cols=", ".join(cols)))
             return
         missing = [c for c in cols if c not in self._headers]
         if missing:
-            self._warn_var.set(f"Aviso: coluna(s) não encontrada(s) na planilha atual: {', '.join(missing)}")
+            self._warn_var.set(t("dlg.text.warn_missing", cols=", ".join(missing)))
         else:
             self._warn_var.set("")
 
@@ -721,14 +710,12 @@ class TypeTextBlockDialog(_BaseBlockDialog):
         mode = self._mode_var.get()
         if mode == "type_ascii":
             try:
-                interval = _parse_float(self._interval_var.get() or str(MIN_ASCII_KEY_INTERVAL), "Intervalo")
+                interval = _parse_float(self._interval_var.get() or str(MIN_ASCII_KEY_INTERVAL), "Interval")
             except ValueError as exc:
                 self.show_error(str(exc))
                 return None
             if interval < MIN_ASCII_KEY_INTERVAL:
-                self.show_error(
-                    f"No modo tecla a tecla (ASCII), o intervalo mínimo entre teclas é {MIN_ASCII_KEY_INTERVAL:g} s."
-                )
+                self.show_error(t("dlg.text.err_min_interval", min=f"{MIN_ASCII_KEY_INTERVAL:g}"))
                 return None
         else:
             interval = 0.0
@@ -741,7 +728,7 @@ class TypeTextBlockDialog(_BaseBlockDialog):
 
 class HotkeyBlockDialog(_BaseBlockDialog):
     def __init__(self, parent: tk.Misc, initial: HotkeyBlock | None = None) -> None:
-        title = "Editar Tecla / Atalho" if initial else "Adicionar Tecla ou Atalho"
+        title = t("dlg.hotkey.edit") if initial else t("dlg.hotkey.add")
         super().__init__(parent, title, width=500, height=430)
 
         blk = initial or HotkeyBlock(keys=["enter"], presses=1)
@@ -759,26 +746,24 @@ class HotkeyBlockDialog(_BaseBlockDialog):
         self._combo_key_var = tk.StringVar(value=target_keys[0] if (is_combo and target_keys) else "v")
         self._presses_var = tk.StringVar(value=str(blk.presses))
 
-        # Modo: Tecla única vs Atalho
         mode_row = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         mode_row.pack(fill="x", pady=(0, 10))
         tk.Radiobutton(
-            mode_row, text="Tecla Única", variable=self._mode_var, value="single",
+            mode_row, text=t("dlg.hotkey.mode_single"), variable=self._mode_var, value="single",
             command=self._refresh_mode,
             bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, selectcolor=Theme.BG_INPUT,
             activebackground=Theme.BG_PANEL, activeforeground=Theme.TEXT_PRIMARY, font=ui_font(10, "bold"),
         ).pack(side="left", padx=(0, 18))
         tk.Radiobutton(
-            mode_row, text="Combinação / Atalho (Hotkey)", variable=self._mode_var, value="combo",
+            mode_row, text=t("dlg.hotkey.mode_combo"), variable=self._mode_var, value="combo",
             command=self._refresh_mode,
             bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, selectcolor=Theme.BG_INPUT,
             activebackground=Theme.BG_PANEL, activeforeground=Theme.TEXT_PRIMARY, font=ui_font(10, "bold"),
         ).pack(side="left")
 
-        # Frame Tecla Única
         self._single_frame = tk.Frame(self.form_frame, bg=Theme.BG_CARD, padx=12, pady=10)
         tk.Label(
-            self._single_frame, text="Escolha ou digite a tecla (padrão PyAutoGUI):",
+            self._single_frame, text=t("dlg.hotkey.single_label"),
             bg=Theme.BG_CARD, fg=Theme.TEXT_SECONDARY, font=ui_font(9), anchor="w",
         ).pack(fill="x", pady=(0, 6))
         self._single_combo = ttk.Combobox(
@@ -790,10 +775,9 @@ class HotkeyBlockDialog(_BaseBlockDialog):
         )
         self._single_combo.pack(anchor="w")
 
-        # Frame Combinação
         self._combo_frame = tk.Frame(self.form_frame, bg=Theme.BG_CARD, padx=12, pady=10)
         tk.Label(
-            self._combo_frame, text="Modificadores + Tecla alvo:",
+            self._combo_frame, text=t("dlg.hotkey.combo_label"),
             bg=Theme.BG_CARD, fg=Theme.TEXT_SECONDARY, font=ui_font(9), anchor="w",
         ).pack(fill="x", pady=(0, 6))
 
@@ -813,7 +797,7 @@ class HotkeyBlockDialog(_BaseBlockDialog):
 
         key_row = tk.Frame(self._combo_frame, bg=Theme.BG_CARD)
         key_row.pack(fill="x", pady=(0, 10))
-        tk.Label(key_row, text="Tecla:", bg=Theme.BG_CARD, fg=Theme.TEXT_SECONDARY, font=ui_font(9)).pack(side="left", padx=(0, 8))
+        tk.Label(key_row, text=t("dlg.hotkey.key_label"), bg=Theme.BG_CARD, fg=Theme.TEXT_SECONDARY, font=ui_font(9)).pack(side="left", padx=(0, 8))
         self._combo_key_box = ttk.Combobox(
             key_row,
             textvariable=self._combo_key_var,
@@ -824,7 +808,7 @@ class HotkeyBlockDialog(_BaseBlockDialog):
         self._combo_key_box.pack(side="left")
 
         tk.Label(
-            self._combo_frame, text="Atalhos rápidos:",
+            self._combo_frame, text=t("dlg.hotkey.presets"),
             bg=Theme.BG_CARD, fg=Theme.TEXT_SECONDARY, font=ui_font(8), anchor="w",
         ).pack(fill="x", pady=(0, 4))
         presets_row = tk.Frame(self._combo_frame, bg=Theme.BG_CARD)
@@ -842,10 +826,9 @@ class HotkeyBlockDialog(_BaseBlockDialog):
                 parent_bg=Theme.BG_CARD,
             ).pack(side="left", padx=(0, 6))
 
-        # Repetições + prévia
         bottom_row = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         bottom_row.pack(fill="x", pady=(12, 0))
-        tk.Label(bottom_row, text="Repetições:", bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(9)).pack(side="left", padx=(0, 8))
+        tk.Label(bottom_row, text=t("dlg.hotkey.presses"), bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(9)).pack(side="left", padx=(0, 8))
         style_entry(tk.Entry(bottom_row, textvariable=self._presses_var, width=6, font=mono_font(10))).pack(side="left", ipady=3)
 
         self._preview_var = tk.StringVar(value="")
@@ -905,18 +888,18 @@ class HotkeyBlockDialog(_BaseBlockDialog):
         if keys:
             self._preview_var.set(" + ".join(format_key_display(k) for k in keys))
         else:
-            self._preview_var.set("(vazio)")
+            self._preview_var.set(t("dlg.hotkey.empty"))
 
     def _build_block(self) -> ActionBlock | None:
         keys = self._collect_keys()
         if not keys:
-            self.show_error("Informe ao menos uma tecla principal.")
+            self.show_error(t("dlg.hotkey.err_empty"))
             return None
         if self._mode_var.get() == "combo" and len(keys) < 2:
-            self.show_error("Selecione ao menos um modificador (Ctrl/Alt/Shift/Win) e uma tecla alvo.")
+            self.show_error(t("dlg.hotkey.err_combo"))
             return None
         try:
-            presses = _parse_int(self._presses_var.get(), "Repetições")
+            presses = _parse_int(self._presses_var.get(), "Presses")
         except ValueError as exc:
             self.show_error(str(exc))
             return None
@@ -925,28 +908,28 @@ class HotkeyBlockDialog(_BaseBlockDialog):
 
 class WaitBlockDialog(_BaseBlockDialog):
     def __init__(self, parent: tk.Misc, initial: WaitBlock | None = None) -> None:
-        title = "Editar Espera (Delay)" if initial else "Adicionar Espera (Delay)"
+        title = t("dlg.wait.edit") if initial else t("dlg.wait.add")
         super().__init__(parent, title, width=460, height=300)
 
         blk = initial or WaitBlock(value=500, unit="ms")
         self._val_var = tk.StringVar(value=f"{blk.value:g}")
         self._unit_var = tk.StringVar(value=blk.unit)
 
-        _make_label(self.form_frame, "Tempo de Pausa e Unidade").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.wait.label")).pack(fill="x")
         row = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         row.pack(fill="x", pady=(6, 14))
 
         val_entry = style_entry(tk.Entry(row, textvariable=self._val_var, width=12, font=mono_font(12, "bold")))
         val_entry.pack(side="left", padx=(0, 14), ipady=5)
 
-        for unit_val, lbl in (("ms", "Milissegundos (ms)"), ("s", "Segundos (s)")):
+        for unit_val, lbl in (("ms", t("dlg.wait.ms")), ("s", t("dlg.wait.s"))):
             tk.Radiobutton(
                 row, text=lbl, variable=self._unit_var, value=unit_val,
                 bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, selectcolor=Theme.BG_INPUT,
                 activebackground=Theme.BG_PANEL, activeforeground=Theme.TEXT_PRIMARY, font=ui_font(9),
             ).pack(side="left", padx=(0, 12))
 
-        _make_label(self.form_frame, "Atalhos Rápidos").pack(fill="x")
+        _make_label(self.form_frame, t("dlg.wait.presets")).pack(fill="x")
         presets = tk.Frame(self.form_frame, bg=Theme.BG_PANEL)
         presets.pack(fill="x", pady=(6, 0))
         for label, val, unit in WAIT_PRESETS:
@@ -970,7 +953,7 @@ class WaitBlockDialog(_BaseBlockDialog):
 
     def _build_block(self) -> ActionBlock | None:
         try:
-            val = _parse_float(self._val_var.get(), "Tempo de espera")
+            val = _parse_float(self._val_var.get(), "Wait")
         except ValueError as exc:
             self.show_error(str(exc))
             return None

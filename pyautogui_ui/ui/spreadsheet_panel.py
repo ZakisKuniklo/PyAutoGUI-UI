@@ -7,7 +7,8 @@ from pathlib import Path
 from tkinter import ttk
 from typing import Callable
 
-from ..models.project import FILTER_OPERATOR_LABELS, FilterRule, SpreadsheetConfig
+from ..models.project import FilterRule, SpreadsheetConfig, get_filter_operator_labels
+from ..services.i18n import t
 from ..services.spreadsheet import SpreadsheetError, SpreadsheetMatrix, resolve_rows
 from .theme import Theme, mono_font, style_entry, ui_font
 from .widgets import IconActionButton, RoundedButton
@@ -19,15 +20,16 @@ class FilterRuleDialog(tk.Toplevel):
     def __init__(self, parent: tk.Misc, headers: list[str]) -> None:
         super().__init__(parent)
         self.result: FilterRule | None = None
-        self.title("Adicionar Filtro Condicional")
+        self.title(t("filter_dlg.title"))
         self.configure(bg=Theme.BG_PANEL)
         self.resizable(False, False)
         self.transient(parent.winfo_toplevel())
         self.grab_set()
 
         self._col_var = tk.StringVar(value=headers[0] if headers else "")
-        self._op_label_to_key = {label: key for key, label in FILTER_OPERATOR_LABELS.items()}
-        self._op_labels = list(FILTER_OPERATOR_LABELS.values())
+        op_map = get_filter_operator_labels()
+        self._op_label_to_key = {label: key for key, label in op_map.items()}
+        self._op_labels = list(op_map.values())
         self._op_var = tk.StringVar(value=self._op_labels[0])
         self._val_var = tk.StringVar(value="")
         self._cs_var = tk.BooleanVar(value=False)
@@ -35,23 +37,26 @@ class FilterRuleDialog(tk.Toplevel):
         body = tk.Frame(self, bg=Theme.BG_PANEL, padx=16, pady=14)
         body.pack(fill="both", expand=True)
 
-        tk.Label(body, text="Adicionar Filtro (lógica E / AND)", bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, font=ui_font(11, "bold"), anchor="w").pack(fill="x", pady=(0, 10))
+        tk.Label(
+            body, text=t("filter_dlg.heading"),
+            bg=Theme.BG_PANEL, fg=Theme.TEXT_PRIMARY, font=ui_font(11, "bold"), anchor="w",
+        ).pack(fill="x", pady=(0, 10))
 
-        tk.Label(body, text="Coluna:", bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(9, "bold"), anchor="w").pack(fill="x")
+        tk.Label(body, text=t("filter_dlg.column"), bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(9, "bold"), anchor="w").pack(fill="x")
         ttk.Combobox(body, textvariable=self._col_var, values=headers, state="readonly", style="Dark.TCombobox").pack(fill="x", pady=(3, 8))
 
-        tk.Label(body, text="Operador:", bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(9, "bold"), anchor="w").pack(fill="x")
+        tk.Label(body, text=t("filter_dlg.operator"), bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(9, "bold"), anchor="w").pack(fill="x")
         op_cb = ttk.Combobox(body, textvariable=self._op_var, values=self._op_labels, state="readonly", style="Dark.TCombobox")
         op_cb.pack(fill="x", pady=(3, 8))
         op_cb.bind("<<ComboboxSelected>>", lambda _e: self._toggle_value())
 
-        tk.Label(body, text="Valor de comparação:", bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(9, "bold"), anchor="w").pack(fill="x")
+        tk.Label(body, text=t("filter_dlg.value"), bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(9, "bold"), anchor="w").pack(fill="x")
         self._val_entry = style_entry(tk.Entry(body, textvariable=self._val_var, font=ui_font(10)))
         self._val_entry.pack(fill="x", pady=(3, 8), ipady=4)
 
         self._cs_chk = tk.Checkbutton(
             body,
-            text="Diferenciar maiúsculas/minúsculas",
+            text=t("filter_dlg.case_sensitive"),
             variable=self._cs_var,
             bg=Theme.BG_PANEL,
             fg=Theme.TEXT_PRIMARY,
@@ -65,13 +70,13 @@ class FilterRuleDialog(tk.Toplevel):
         btns = tk.Frame(body, bg=Theme.BG_PANEL)
         btns.pack(fill="x")
         RoundedButton(
-            btns, text="Adicionar", command=self._confirm,
+            btns, text=t("filter_dlg.add"), command=self._confirm,
             bg_color=Theme.ACCENT_TEXT, hover_color=Theme.ACCENT_TEXT_HOVER,
             fg_color="#052E16", border_color=Theme.ACCENT_TEXT, font_weight="bold",
             width=105, height=32, parent_bg=Theme.BG_PANEL,
         ).pack(side="right", padx=(8, 0))
         RoundedButton(
-            btns, text="Cancelar", command=self._cancel,
+            btns, text=t("filter_dlg.cancel"), command=self._cancel,
             bg_color=Theme.BG_BUTTON, hover_color=Theme.BG_BUTTON_HOVER,
             width=90, height=32, parent_bg=Theme.BG_PANEL,
         ).pack(side="right")
@@ -151,23 +156,24 @@ class SpreadsheetPanel(tk.Frame):
         # Cabeçalho do painel
         hdr = tk.Frame(self, bg=Theme.BG_PANEL)
         hdr.pack(fill="x", pady=(0, 8))
-        tk.Label(
+        self._title_lbl = tk.Label(
             hdr,
-            text="PLANILHA DE DADOS (.xlsx / .csv)",
+            text=t("sheet.title"),
             bg=Theme.BG_PANEL,
             fg=Theme.TEXT_SECONDARY,
             font=ui_font(9, "bold"),
             anchor="w",
-        ).pack(side="left")
+        )
+        self._title_lbl.pack(side="left")
 
         # Botões de ação
         btn_row = tk.Frame(self, bg=Theme.BG_PANEL)
         btn_row.pack(fill="x", pady=(0, 8))
 
         self._btn_load = RoundedButton(
-            btn_row, text="Carregar Planilha", icon="spreadsheet", command=on_load_file,
+            btn_row, text=t("sheet.load_btn"), icon="spreadsheet", command=on_load_file,
             bg_color=Theme.BG_BUTTON, hover_color=Theme.BG_BUTTON_HOVER,
-            height=30, width=168, font_size=9, font_weight="bold", parent_bg=Theme.BG_PANEL,
+            height=30, width=172, font_size=9, font_weight="bold", parent_bg=Theme.BG_PANEL,
         )
         self._btn_load.pack(side="left")
 
@@ -175,7 +181,7 @@ class SpreadsheetPanel(tk.Frame):
             btn_row, "delete", on_unlink_file,
             color=Theme.TEXT_SECONDARY, hover_color=Theme.ACCENT_DANGER,
             hover_bg=Theme.ACCENT_DANGER_BG, parent_bg=Theme.BG_PANEL, size=30,
-            tooltip="Desvincular planilha",
+            tooltip=t("sheet.unlink_tip"),
         )
         self._btn_unlink.pack(side="right", padx=(4, 0))
 
@@ -183,12 +189,12 @@ class SpreadsheetPanel(tk.Frame):
             btn_row, "reload", on_reload_file,
             color=Theme.TEXT_SECONDARY, hover_color=Theme.TEXT_PRIMARY,
             hover_bg=Theme.BG_BUTTON_HOVER, parent_bg=Theme.BG_PANEL, size=30,
-            tooltip="Recarregar planilha do disco",
+            tooltip=t("sheet.reload_tip"),
         )
         self._btn_reload.pack(side="right")
 
         # Info do arquivo
-        self._file_var = tk.StringVar(value="Nenhuma planilha carregada")
+        self._file_var = tk.StringVar(value=t("sheet.none_loaded"))
         tk.Label(
             self,
             textvariable=self._file_var,
@@ -202,7 +208,8 @@ class SpreadsheetPanel(tk.Frame):
         opt_row = tk.Frame(self, bg=Theme.BG_PANEL)
         opt_row.pack(fill="x", pady=(6, 4))
 
-        tk.Label(opt_row, text="Aba:", bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(8)).pack(side="left", padx=(0, 4))
+        self._tab_lbl = tk.Label(opt_row, text=t("sheet.tab_label"), bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(8))
+        self._tab_lbl.pack(side="left", padx=(0, 4))
         self._sheet_var = tk.StringVar(value="")
         self._sheet_combo = ttk.Combobox(
             opt_row,
@@ -217,7 +224,7 @@ class SpreadsheetPanel(tk.Frame):
         self._has_header_var = tk.BooleanVar(value=True)
         self._header_chk = tk.Checkbutton(
             opt_row,
-            text="1ª linha cabeçalho",
+            text=t("sheet.has_header"),
             variable=self._has_header_var,
             command=self._handle_header_toggle,
             bg=Theme.BG_PANEL,
@@ -230,7 +237,7 @@ class SpreadsheetPanel(tk.Frame):
         self._header_chk.pack(side="right")
 
         # Colunas disponíveis
-        self._cols_var = tk.StringVar(value="Colunas: —")
+        self._cols_var = tk.StringVar(value=t("sheet.columns_none"))
         tk.Label(
             self,
             textvariable=self._cols_var,
@@ -252,13 +259,15 @@ class SpreadsheetPanel(tk.Frame):
         # Intervalo parcial de linhas (1-based)
         range_row = tk.Frame(self, bg=Theme.BG_PANEL)
         range_row.pack(fill="x", pady=(2, 6))
-        tk.Label(range_row, text="Intervalo (linhas de dados):", bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(8, "bold")).pack(side="left")
+        self._range_lbl = tk.Label(range_row, text=t("sheet.range_label"), bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(8, "bold"))
+        self._range_lbl.pack(side="left")
 
         self._start_var = tk.StringVar(value="")
         self._end_var = tk.StringVar(value="")
         self._start_entry = style_entry(tk.Entry(range_row, textvariable=self._start_var, width=6, font=mono_font(9)))
         self._start_entry.pack(side="left", padx=(6, 4), ipady=2)
-        tk.Label(range_row, text="até", bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(8)).pack(side="left")
+        self._to_lbl = tk.Label(range_row, text=t("sheet.range_to"), bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(8))
+        self._to_lbl.pack(side="left")
         self._end_entry = style_entry(tk.Entry(range_row, textvariable=self._end_var, width=6, font=mono_font(9)))
         self._end_entry.pack(side="left", padx=(4, 0), ipady=2)
 
@@ -268,9 +277,10 @@ class SpreadsheetPanel(tk.Frame):
         # Filtros condicionais
         flt_hdr = tk.Frame(self, bg=Theme.BG_PANEL)
         flt_hdr.pack(fill="x", pady=(2, 4))
-        tk.Label(flt_hdr, text="Filtros (AND):", bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(8, "bold")).pack(side="left")
+        self._filters_lbl = tk.Label(flt_hdr, text=t("sheet.filters_label"), bg=Theme.BG_PANEL, fg=Theme.TEXT_SECONDARY, font=ui_font(8, "bold"))
+        self._filters_lbl.pack(side="left")
         self._btn_add_filter = RoundedButton(
-            flt_hdr, text="+ Filtro", icon="filter", command=self._add_filter,
+            flt_hdr, text=t("sheet.add_filter_btn"), icon="filter", command=self._add_filter,
             bg_color=Theme.BG_BUTTON, hover_color=Theme.BG_BUTTON_HOVER,
             height=24, width=90, font_size=8, parent_bg=Theme.BG_PANEL,
         )
@@ -280,7 +290,7 @@ class SpreadsheetPanel(tk.Frame):
         self._filters_box.pack(fill="x", pady=(0, 6))
 
         # Resumo de seleção em tempo real
-        self._selection_var = tk.StringVar(value="Nenhuma planilha vinculada")
+        self._selection_var = tk.StringVar(value="")
         self._selection_lbl = tk.Label(
             self,
             textvariable=self._selection_var,
@@ -294,6 +304,33 @@ class SpreadsheetPanel(tk.Frame):
         self._selection_lbl.pack(fill="x")
 
         self.set_spreadsheet(None, None)
+
+    def apply_language(self) -> None:
+        """Atualiza todos os textos do painel para o idioma ativo sem perder estado."""
+        self._title_lbl.configure(text=t("sheet.title"))
+        self._btn_load.set_text(t("sheet.load_btn"))
+        self._btn_reload.set_tooltip(t("sheet.reload_tip"))
+        self._btn_unlink.set_tooltip(t("sheet.unlink_tip"))
+        self._tab_lbl.configure(text=t("sheet.tab_label"))
+        self._header_chk.configure(text=t("sheet.has_header"))
+        self._range_lbl.configure(text=t("sheet.range_label"))
+        self._to_lbl.configure(text=t("sheet.range_to"))
+        self._filters_lbl.configure(text=t("sheet.filters_label"))
+        self._btn_add_filter.set_text(t("sheet.add_filter_btn"))
+
+        if self._matrix is None or self._config is None:
+            self._file_var.set(t("sheet.none_loaded"))
+            self._cols_var.set(t("sheet.columns_none"))
+        else:
+            name = Path(self._matrix.file_path).name
+            self._file_var.set(t("sheet.file_info", name=name, rows=self._matrix.total_rows))
+            cols_preview = ", ".join(self._matrix.headers)
+            if len(cols_preview) > 78:
+                cols_preview = cols_preview[:75] + "..."
+            self._cols_var.set(t("sheet.columns_list", count=self._matrix.total_columns, cols=cols_preview))
+
+        self._render_filters()
+        self.update_selection_summary()
 
     def set_locked(self, locked: bool) -> None:
         self._locked = locked
@@ -317,17 +354,17 @@ class SpreadsheetPanel(tk.Frame):
         self._suppress_callbacks = True
         try:
             if matrix is None or config is None:
-                self._file_var.set("Nenhuma planilha carregada")
+                self._file_var.set(t("sheet.none_loaded"))
                 self._sheet_var.set("")
                 self._sheet_combo.configure(values=[], state="disabled")
                 self._has_header_var.set(True)
-                self._cols_var.set("Colunas: —")
+                self._cols_var.set(t("sheet.columns_none"))
                 self._start_var.set("")
                 self._end_var.set("")
                 self._clear_preview()
             else:
                 name = Path(matrix.file_path).name
-                self._file_var.set(f"Arquivo: {name} ({matrix.total_rows} linhas)")
+                self._file_var.set(t("sheet.file_info", name=name, rows=matrix.total_rows))
                 self._has_header_var.set(config.has_header)
                 if matrix.file_type == "xlsx":
                     self._sheet_combo.configure(values=matrix.sheet_names, state="readonly")
@@ -339,7 +376,7 @@ class SpreadsheetPanel(tk.Frame):
                 cols_preview = ", ".join(matrix.headers)
                 if len(cols_preview) > 78:
                     cols_preview = cols_preview[:75] + "..."
-                self._cols_var.set(f"Colunas ({matrix.total_columns}): {cols_preview}")
+                self._cols_var.set(t("sheet.columns_list", count=matrix.total_columns, cols=cols_preview))
                 self._start_var.set("" if config.row_start is None else str(config.row_start))
                 self._end_var.set("" if config.row_end is None else str(config.row_end))
                 self._populate_preview(matrix)
@@ -383,7 +420,7 @@ class SpreadsheetPanel(tk.Frame):
         if self._config is None or not self._config.filters:
             tk.Label(
                 self._filters_box,
-                text="Nenhum filtro ativo",
+                text=t("sheet.no_filters"),
                 bg=Theme.BG_PANEL,
                 fg=Theme.TEXT_MUTED,
                 font=ui_font(8),
@@ -414,7 +451,7 @@ class SpreadsheetPanel(tk.Frame):
                 chip, "delete", lambda i=idx: self._remove_filter(i),
                 color=Theme.TEXT_SECONDARY, hover_color=Theme.ACCENT_DANGER,
                 hover_bg=Theme.ACCENT_DANGER_BG, parent_bg=Theme.BG_CARD, size=20,
-                tooltip="Remover filtro",
+                tooltip=t("sheet.remove_filter_tip"),
             )
             rem.set_enabled(not self._locked)
             rem.pack(side="right")
@@ -441,7 +478,7 @@ class SpreadsheetPanel(tk.Frame):
             self._config.row_end = int(e_raw) if e_raw else None
         except ValueError:
             self._selection_lbl.configure(fg=Theme.ACCENT_DANGER)
-            self._selection_var.set("Intervalo inválido: informe apenas números inteiros.")
+            self._selection_var.set(t("sheet.range_invalid"))
             return
 
         self.update_selection_summary()
@@ -479,7 +516,7 @@ class SpreadsheetPanel(tk.Frame):
     def update_selection_summary(self) -> None:
         if self._matrix is None or self._config is None:
             self._selection_lbl.configure(fg=Theme.TEXT_MUTED)
-            self._selection_var.set("Carregue um .xlsx ou .csv para loop dirigido por dados.")
+            self._selection_var.set(t("sheet.empty_hint"))
             return
 
         try:
@@ -497,15 +534,15 @@ class SpreadsheetPanel(tk.Frame):
         if self._config.row_start is not None or self._config.row_end is not None:
             s = self._config.row_start or 1
             e = self._config.row_end or total
-            details.append(f"intervalo {s}–{e}")
+            details.append(t("sheet.detail_range", start=s, end=e))
         if self._config.filters:
             n = len(self._config.filters)
-            details.append(f"{n} filtro" if n == 1 else f"{n} filtros")
+            details.append(t("sheet.detail_filter_one") if n == 1 else t("sheet.detail_filter_many", count=n))
 
         suffix = f" ({' + '.join(details)})" if details else ""
         if count == 0:
             self._selection_lbl.configure(fg=Theme.ACCENT_DANGER)
-            self._selection_var.set(f"0 de {total} linhas selecionadas{suffix}")
+            self._selection_var.set(t("sheet.selected_zero", total=total, suffix=suffix))
         else:
             self._selection_lbl.configure(fg=Theme.ACCENT_TEXT)
-            self._selection_var.set(f"Selecionadas: {count} de {total} linhas{suffix}")
+            self._selection_var.set(t("sheet.selected_count", count=count, total=total, suffix=suffix))
