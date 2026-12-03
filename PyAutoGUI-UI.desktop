@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=PyAutoGUI-UI
+Comment=Interface grafica visual para automacoes com PyAutoGUI
+Exec=bash -c 'cd "$(dirname "$1")" && exec ./PyAutoGUI-UI.sh' -- %k
+Terminal=false
+Categories=Utility;Development;
+StartupNotify=true

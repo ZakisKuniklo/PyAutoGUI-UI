@@ -1,2 +1,11 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Keep platform-specific launcher line endings strict
+*.sh text eol=lf
+*.desktop text eol=lf
+*.bat text eol=crlf
+*.vbs text eol=crlf
+
+# Binary assets
+*.png binary
